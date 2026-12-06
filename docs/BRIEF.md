@@ -33,8 +33,13 @@ single master password guarding a vault file that can be copied.
 
 ## Not built (now)
 
-Browser autofill, sync between devices, sharing, mobile, a decoy vault (planned later, idea 4), importing
-existing passwords (a rebuilt vault cannot hold a password it did not make; custom secret fields can).
+Browser autofill, sync between devices, sharing, mobile, a decoy vault (planned later, idea 4), imports other than
+Google Passwords / Chrome CSV.
+
+## Added 2026-12-06: import
+
+Google Passwords / Chrome CSV import. Imported passwords are kept encrypted in the body (`Entry.legacy`) until the
+user switches the site to the rebuilt password (`Change::SwitchToRebuilt`, or a rotation), which erases them.
 
 ## Done when
 

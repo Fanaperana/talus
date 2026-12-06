@@ -15,8 +15,9 @@ key that lives on your device. AI agents can use it over MCP without ever seeing
 ![React 19](https://img.shields.io/badge/UI-React%2019-61DAFB?logo=react&logoColor=black)
 ![MCP](https://img.shields.io/badge/MCP-ready-7C3AED)
 ![Platform](https://img.shields.io/badge/tested%20on-Windows%2011-0078D4?logo=windows&logoColor=white)
-![Passwords stored](https://img.shields.io/badge/passwords%20stored-0-success)
-![Tests](https://img.shields.io/badge/tests-41%20passing-success)
+![Passwords](https://img.shields.io/badge/passwords-rebuilt%2C%20not%20stored-success)
+![Tests](https://img.shields.io/badge/tests-47%20passing-success)
+![Import](https://img.shields.io/badge/import-Google%20Passwords-4285F4?logo=google&logoColor=white)
 
 <img src="docs/screenshots/entries-light.png" alt="Talus: entries list with the Nordbank entry open in the side preview" width="900" />
 
@@ -37,8 +38,9 @@ Talus is built against all three:
 | --- | --- |
 | Copied vault file | Opening needs your phrase **plus** a 160-bit device key kept in the OS credential store. The file alone is useless, however weak your phrase. |
 | Weak master password | The phrase is rolled with dice from the EFF list of 7,776 words: 6 words = 77.5 bits. You can roll **real dice** and type the faces. |
-| Stored passwords leaking | There are none. Each entry keeps a *recipe* (site, login, counter, rules); the password is computed from a 256-bit seed when you copy it. |
+| Stored passwords leaking | Talus makes passwords, it does not keep them. Each entry holds a *recipe* (site, login, counter, rules); the password is computed from a 256-bit seed when you copy it. (Imported passwords are the one exception, until you switch them.) |
 | Clipboard | Copied secrets are excluded from Windows clipboard history and cloud sync, and cleared after 20 s if still on the clipboard. |
+| Moving in | Import your **Google Passwords / Chrome** export. Old passwords keep working, and a *To switch* list walks you through replacing each with a rebuilt one, after which the old one is erased. |
 | AI agents | Scoped MCP tokens. Agents can read details and *copy* a password to your clipboard without seeing it. Seeing one needs your click in the app. |
 
 ## Screenshots
@@ -48,6 +50,8 @@ Talus is built against all three:
 | <img src="docs/screenshots/create.png" alt="Creating a vault: six words in a 3 by 2 grid, each with its five dice" /> | <img src="docs/screenshots/generator.png" alt="Generator: eight words from typed dice rolls, 103.4 bits" /> |
 | **An agent asks for a secret** | **Edit an entry** |
 | <img src="docs/screenshots/approval.png" alt="Approval dialog: Claude Code asks for the Card PIN of Nordbank" /> | <img src="docs/screenshots/entry-form.png" alt="Entry form with the live rebuilt password and recipe" /> |
+| **Import from Google Passwords** | **Switch an imported login** |
+| <img src="docs/screenshots/import.png" alt="Import dialog: six logins found in a Google Passwords CSV" /> | <img src="docs/screenshots/switch.png" alt="Switch dialog: copy current, copy new, confirm" /> |
 | **Agents and tokens** | **Dark mode** |
 | <img src="docs/screenshots/agents.png" alt="Agents page with MCP server running and two tokens" /> | <img src="docs/screenshots/entries-dark.png" alt="Entries in dark mode" /> |
 
@@ -71,6 +75,19 @@ pnpm tauri build        # Windows installer in target/release/bundle/nsis/
 
 The vault is stored in `%APPDATA%\io.sparsecore.talus\vault.talus`. Set `TALUS_DIR` to use another folder (handy
 for trying it out without touching a real vault).
+
+## Import from Google Passwords
+
+1. On [passwords.google.com](https://passwords.google.com) (or in Chrome's Google Password Manager), open
+   **Settings → Export passwords** and save the CSV.
+2. In Talus, choose **Import from Google Passwords…** (workspace menu, `Ctrl+K`, or Settings) and pick the file.
+3. Talus shows what it found, skips logins it already has, and imports the rest with their current passwords.
+4. **Delete the CSV** and empty the Recycle Bin: it holds every password in plain text.
+5. Work through **To switch** at your own pace: for each site, copy the current password, set the new Talus password
+   on the site, and press **I changed it on the site**. Talus then erases the imported password.
+
+Until an entry is switched, its imported password is stored encrypted inside the vault body (never in the file in
+plain text, never sent to the UI or to agents as such).
 
 ## Connect Claude Code (or any MCP client)
 
@@ -121,7 +138,7 @@ The full reasoning, alternatives and failure cases are in [docs/decisions/key-de
 ## Project layout
 
 ```
-crates/core/     all logic: crypto, diceware, rebuild, vault file, change log, tokens (no UI)
+crates/core/     all logic: crypto, diceware, rebuild, vault file, change log, tokens, import (no UI)
 crates/mcp/      MCP server over Streamable HTTP on 127.0.0.1
 src-tauri/       thin desktop shell: commands, clipboard, auto-lock, approvals
 src/             React 19 + Tailwind 4 UI
@@ -131,7 +148,7 @@ docs/            brief, key design decision, user manual, screenshots
 ## Tests
 
 ```bash
-cargo test --workspace                                   # 41 tests: core 34, MCP 7
+cargo test --workspace                                   # 47 tests: core 40, MCP 7
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
@@ -139,13 +156,15 @@ pnpm typecheck
 The tests cover both unlock factors (wrong phrase, missing device key, wrong device key, recovery kit on a new
 device, typo in the kit), tampered and future-format vault files, rollback of failed writes, no secrets in the file or
 the audit log, uniform word and character draws, property tests on recipes, and every MCP rule (bad token, foreign
-origin, locked vault, tag scopes, copy without exposure, reveal denied and approved). CI runs them on Windows.
+origin, locked vault, tag scopes, copy without exposure, reveal denied and approved), and the Google CSV import
+(quotes, multi-line notes, BOM, Android app logins, duplicates, bad rows, switch and rotate erasing the old password). CI runs them on Windows.
 
 ## Known limits
 
 - Tested on Windows 11 only. macOS (Keychain) and Linux (Secret Service) are wired up but untested.
-- No browser autofill, no sync between devices, no import: a rebuilt vault cannot hold a password it did not make
-  (put such a secret in a **secret custom field** instead).
+- No browser autofill and no sync between devices.
+- Import reads Google Passwords / Chrome CSV exports only (Bitwarden, 1Password and others are not supported yet).
+  Imported passwords are stored, encrypted, until you switch each site; only then is the entry fully rebuilt.
 - If you lose both the device key and the recovery kit, the vault cannot be opened. That is the point, so write the
   kit down.
 - Malware running as you while the vault is unlocked can still read what you open. Talus narrows that window

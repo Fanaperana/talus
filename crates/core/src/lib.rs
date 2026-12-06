@@ -7,6 +7,7 @@ pub mod device;
 pub mod diceware;
 pub mod entries;
 mod error;
+pub mod import;
 pub mod model;
 pub mod rebuild;
 pub mod tokens;

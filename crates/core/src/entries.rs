@@ -24,6 +24,8 @@ pub struct EntrySummary {
     pub updated_at: String,
     pub password_changed_at: String,
     pub last_used: Option<String>,
+    /// Still using a password imported from another manager.
+    pub imported: bool,
 }
 
 impl From<&Entry> for EntrySummary {
@@ -46,6 +48,7 @@ impl From<&Entry> for EntrySummary {
             updated_at: e.updated_at.clone(),
             password_changed_at: e.password_changed_at.clone(),
             last_used: e.last_used.clone(),
+            imported: e.legacy.is_some(),
         }
     }
 }
@@ -101,8 +104,17 @@ pub fn tags(v: &Vault) -> Vec<(String, usize)> {
     })
 }
 
-/// The rebuilt password of an entry.
+/// The password to use for an entry today: the imported one while the entry has one, else the rebuilt one.
 pub fn password(v: &Vault, id: &str) -> Result<Zeroizing<String>> {
+    let e = get(v, id)?;
+    if let Some(l) = &e.legacy {
+        return Ok(Zeroizing::new(l.clone()));
+    }
+    rebuilt(v, id)
+}
+
+/// The rebuilt password of an entry, even while it still uses an imported one (the switch dialog shows it).
+pub fn rebuilt(v: &Vault, id: &str) -> Result<Zeroizing<String>> {
     let e = get(v, id)?;
     v.read(|b| {
         rebuild::password(

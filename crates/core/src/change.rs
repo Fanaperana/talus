@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::model::{Actor, Entry, Field, Scope, Settings, Token, TokenInfo};
-use crate::rebuild::Recipe;
+use crate::rebuild::{self, Recipe};
 use crate::vault::Vault;
 use crate::{Error, Result};
 
@@ -47,6 +47,12 @@ pub enum Change {
     RevokeToken {
         id: String,
     },
+    /// Add entries from another password manager's export. Rows whose site and login already exist are skipped.
+    Import(Vec<crate::import::ImportRow>),
+    /// The user changed the site to the rebuilt password: forget the imported one.
+    SwitchToRebuilt {
+        id: String,
+    },
 }
 
 impl Change {
@@ -60,6 +66,8 @@ impl Change {
             Change::SetSettings(_) => "settings.set",
             Change::CreateToken { .. } => "token.create",
             Change::RevokeToken { .. } => "token.revoke",
+            Change::Import(_) => "entry.import",
+            Change::SwitchToRebuilt { .. } => "entry.switch",
         }
     }
 
@@ -69,7 +77,8 @@ impl Change {
             | Change::DeleteEntry { id }
             | Change::RotatePassword { id }
             | Change::MarkUsed { id }
-            | Change::RevokeToken { id } => Some(id),
+            | Change::RevokeToken { id }
+            | Change::SwitchToRebuilt { id } => Some(id),
             _ => None,
         }
     }
@@ -77,7 +86,10 @@ impl Change {
     fn user_only(&self) -> bool {
         matches!(
             self,
-            Change::SetSettings(_) | Change::CreateToken { .. } | Change::RevokeToken { .. }
+            Change::SetSettings(_)
+                | Change::CreateToken { .. }
+                | Change::RevokeToken { .. }
+                | Change::Import(_)
         )
     }
 }
@@ -89,6 +101,13 @@ pub enum Outcome {
     Token {
         info: TokenInfo,
         secret: String,
+    },
+    /// How many rows were added and how many were already in the vault.
+    Imported {
+        added: usize,
+        duplicates: usize,
+        /// Rows Talus could not take (a control character, an over-long field).
+        skipped: usize,
     },
     Done,
 }
@@ -183,6 +202,13 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
     Ok(before != (e.site.clone(), e.login.clone(), e.recipe.clone()))
 }
 
+fn forget_legacy(e: &mut Entry) {
+    if let Some(l) = e.legacy.as_mut() {
+        zeroize::Zeroize::zeroize(l);
+    }
+    e.legacy = None;
+}
+
 fn find<'a>(entries: &'a mut [Entry], id: &str, scope: Option<&Scope>) -> Result<&'a mut Entry> {
     entries
         .iter_mut()
@@ -219,6 +245,8 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     updated_at: now.clone(),
                     password_changed_at: now,
                     last_used: None,
+                    legacy: None,
+                    imported: false,
                 };
                 apply_patch(&mut e, &p)?;
                 if let Some(s) = scope.filter(|s| !s.tags_any.is_empty()) {
@@ -257,7 +285,78 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     .ok_or_else(|| Error::Invalid("counter is at its limit".into()))?;
                 e.updated_at.clone_from(&now);
                 e.password_changed_at = now;
+                // A new password replaces an imported one too.
+                forget_legacy(e);
                 Ok(Outcome::Entry(Box::new(e.clone())))
+            }
+            Change::SwitchToRebuilt { id } => {
+                let e = find(&mut b.entries, &id, scope)?;
+                if e.legacy.is_none() {
+                    return Err(Error::Invalid(
+                        "this entry already uses its Talus password".into(),
+                    ));
+                }
+                forget_legacy(e);
+                e.updated_at.clone_from(&now);
+                e.password_changed_at = now;
+                Ok(Outcome::Entry(Box::new(e.clone())))
+            }
+            Change::Import(rows) => {
+                let mut seen: std::collections::HashSet<(String, String)> = b
+                    .entries
+                    .iter()
+                    .map(|e| (rebuild::canonical(&e.site), rebuild::canonical(&e.login)))
+                    .collect();
+                let (mut added, mut duplicates, mut skipped) = (0, 0, 0);
+                for r in rows {
+                    if !seen.insert((rebuild::canonical(&r.site), rebuild::canonical(&r.login))) {
+                        duplicates += 1;
+                        continue;
+                    }
+                    let p = EntryPatch {
+                        title: Some(r.title.clone()),
+                        site: Some(r.site.clone()),
+                        login: Some(r.login.clone()),
+                        url: Some(r.url.clone()),
+                        notes: Some(r.note.clone()),
+                        tags: Some(vec!["imported".into()]),
+                        ..Default::default()
+                    };
+                    let mut e = Entry {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        title: String::new(),
+                        site: String::new(),
+                        login: String::new(),
+                        email: String::new(),
+                        url: String::new(),
+                        notes: String::new(),
+                        tags: Vec::new(),
+                        fields: Vec::new(),
+                        recipe: b.settings.default_recipe.clone(),
+                        counter: 0,
+                        created_at: now.clone(),
+                        updated_at: now.clone(),
+                        password_changed_at: now.clone(),
+                        last_used: None,
+                        legacy: Some(r.password.to_string()),
+                        imported: false,
+                    };
+                    if apply_patch(&mut e, &p).is_err() {
+                        forget_legacy(&mut e);
+                        skipped += 1;
+                        continue;
+                    }
+                    if e.login.contains('@') {
+                        e.email.clone_from(&e.login);
+                    }
+                    b.entries.push(e);
+                    added += 1;
+                }
+                Ok(Outcome::Imported {
+                    added,
+                    duplicates,
+                    skipped,
+                })
             }
             Change::MarkUsed { id } => {
                 find(&mut b.entries, &id, scope)?.last_used = Some(now);

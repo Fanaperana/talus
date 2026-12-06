@@ -119,7 +119,9 @@ fn list_entries(s: S<'_>, query: String, tag: Option<String>) -> R<Vec<EntrySumm
 
 #[tauri::command]
 fn get_entry(s: S<'_>, id: String) -> R<Entry> {
-    entries::get(&*open(&s)?, &id).map_err(msg)
+    entries::get(&*open(&s)?, &id)
+        .map(|e| e.for_display())
+        .map_err(msg)
 }
 
 #[tauri::command]
@@ -129,7 +131,7 @@ fn list_tags(s: S<'_>) -> R<Vec<(String, usize)>> {
 
 fn entry_of(o: Outcome) -> R<Entry> {
     match o {
-        Outcome::Entry(e) => Ok(*e),
+        Outcome::Entry(e) => Ok(e.for_display()),
         _ => Err("unexpected result".into()),
     }
 }
@@ -236,6 +238,65 @@ fn preview_password(
         password: pw.to_string(),
         bits: recipe.bits(),
     })
+}
+
+/// Read a Google Passwords / Chrome CSV and say what would be imported. Nothing is written.
+#[tauri::command]
+fn import_preview(s: S<'_>, csv: String) -> R<talus_core::import::Preview> {
+    open(&s)?;
+    let (rows, without) = talus_core::import::parse_google_csv(&csv).map_err(msg)?;
+    Ok(talus_core::import::preview(&rows, without))
+}
+
+#[derive(Serialize)]
+struct ImportResult {
+    added: usize,
+    duplicates: usize,
+    skipped: usize,
+}
+
+#[tauri::command]
+async fn import_commit(s: S<'_>, csv: String) -> R<ImportResult> {
+    let v = open(&s)?;
+    blocking(move || {
+        let (rows, _) = talus_core::import::parse_google_csv(&csv).map_err(msg)?;
+        match change::apply(&v, &Actor::User, None, Change::Import(rows)).map_err(msg)? {
+            Outcome::Imported {
+                added,
+                duplicates,
+                skipped,
+            } => Ok(ImportResult {
+                added,
+                duplicates,
+                skipped,
+            }),
+            _ => Err("unexpected result".into()),
+        }
+    })
+    .await
+}
+
+/// Copy the rebuilt password of an entry that still uses an imported one (to paste in the site's
+/// "change password" form).
+#[tauri::command]
+fn copy_rebuilt(s: S<'_>, id: String) -> R<u32> {
+    let v = open(&s)?;
+    let pw = entries::rebuilt(&v, &id).map_err(msg)?;
+    v.audit(&Actor::User, "entry.copy_new", Some(&id), None);
+    s.inner().copy_secret(&pw, s.clipboard_secs())
+}
+
+#[tauri::command]
+fn switch_to_rebuilt(s: S<'_>, id: String) -> R<Entry> {
+    entry_of(
+        change::apply(
+            &*open(&s)?,
+            &Actor::User,
+            None,
+            Change::SwitchToRebuilt { id },
+        )
+        .map_err(msg)?,
+    )
 }
 
 #[tauri::command]
@@ -349,6 +410,7 @@ pub fn run() {
         tauri_plugin_mcp_bridge::Config::localhost_only(),
     ));
     builder
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let shared = Shared::new(vault_dir(app));
             let _ = shared.app.set(app.handle().clone());
@@ -386,6 +448,10 @@ pub fn run() {
             change_phrase,
             show_kit,
             answer_approval,
+            import_preview,
+            import_commit,
+            copy_rebuilt,
+            switch_to_rebuilt,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Talus");

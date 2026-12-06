@@ -41,10 +41,31 @@ pub struct Entry {
     pub password_changed_at: String,
     #[serde(default)]
     pub last_used: Option<String>,
+    /// A password imported from another manager, kept (encrypted, like everything in the body) until
+    /// the user switches the site to the rebuilt password. Never sent to the UI or to agents as such.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy: Option<String>,
+    /// For the UI only: true while `legacy` holds an imported password.
+    #[serde(default, skip_deserializing)]
+    pub imported: bool,
 }
 
 impl Entry {
+    /// A copy safe to hand to the UI: the imported password is replaced by the `imported` flag.
+    pub fn for_display(&self) -> Entry {
+        let mut e = self.clone();
+        e.imported = e.legacy.is_some();
+        if let Some(l) = e.legacy.as_mut() {
+            l.zeroize();
+        }
+        e.legacy = None;
+        e
+    }
+
     fn wipe(&mut self) {
+        if let Some(l) = self.legacy.as_mut() {
+            l.zeroize();
+        }
         for s in [
             &mut self.title,
             &mut self.site,

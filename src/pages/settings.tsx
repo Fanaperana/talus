@@ -1,4 +1,4 @@
-import { FolderOpen, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { FileUp, FolderOpen, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { RecipeEditor } from '@/components/recipe';
 import { PageFrame } from '@/components/shell';
@@ -17,7 +17,7 @@ function Row({ title, text, children }: { title: string; text: string; children:
   );
 }
 
-export function Settings() {
+export function Settings({ onImport }: { onImport(): void }) {
   const { version, refresh } = useApp();
   const toast = useToast();
   const [s, setS] = useState<S | null>(null);
@@ -68,6 +68,9 @@ export function Settings() {
           </Row>
           <Row title="Recovery kit" text="Show the device key again, to move the vault to another computer.">
             <Button onClick={() => { setPhrase(''); setKit(''); setKitOpen(true); }}><ShieldCheck /> Show…</Button>
+          </Row>
+          <Row title="Import from Google Passwords" text="Bring in a CSV export from Google Password Manager or Chrome.">
+            <Button onClick={onImport}><FileUp /> Import…</Button>
           </Row>
           <Row title="Vault folder" text={status?.dir ?? ''}>
             <FolderOpen className="size-4 text-faint" />

@@ -13,6 +13,7 @@ secret seed whenever you copy it. This manual walks through every screen.
 - [8. Activity](#8-activity)
 - [9. Settings](#9-settings)
 - [10. Move to a new computer](#10-move-to-a-new-computer)
+- [11. Import from Google Passwords](#11-import-from-google-passwords)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Questions](#questions)
 
@@ -166,6 +167,49 @@ icon. Failed or denied requests show the reason in red. The log never holds a pa
 3. Talus says this device has no key. Type the **recovery kit** in the **Device key** field and unlock again.
 4. The key is now saved on the new computer; next time the phrase is enough.
 
+## 11. Import from Google Passwords
+
+Bring your logins over from Google Password Manager (or Chrome, which uses the same list).
+
+### Export from Google
+
+1. Open **passwords.google.com**, or in Chrome go to **Settings → Passwords and autofill → Google Password Manager**.
+2. Open **Settings → Export passwords**, confirm with your Google password, and save `Google Passwords.csv`.
+
+### Import into Talus
+
+![Import dialog: six logins found, one without a password left out](screenshots/import.png)
+
+1. Choose **Import from Google Passwords…** from the workspace menu (top left), the command palette (`Ctrl+K`) or
+   **Settings**.
+2. Choose or drop the CSV file. Talus reads it on this computer and lists what it found. Logins without a password are
+   left out; logins already in Talus with the same site and username are skipped.
+3. Press **Import**. Talus shows how many were added, already there or skipped.
+4. **Delete the CSV file and empty the Recycle Bin.** It holds every password in plain text. Talus does not keep it.
+
+Each imported login gets the tag **#imported**. Site addresses become the site (`https://www.dropbox.com/login` →
+`dropbox.com`); Android app logins use the app's package name. A username that is an email also fills **Email**.
+
+### Switch each site to a Talus password
+
+![To switch list with the Netflix entry open and its Switch button](screenshots/to-switch.png)
+
+Imported entries show an amber **Imported** pill and appear under **Status → To switch**. Until you switch one,
+**Copy** gives its *current* password, so nothing breaks on day one.
+
+![Switch dialog: copy current, copy new, then confirm](screenshots/switch.png)
+
+When you next use a site:
+
+1. Open the entry and press **Switch…**. **Open site** opens its address in your browser.
+2. On the site's change-password page, paste the current password (**Copy current**) and the new one (**Copy new**),
+   then save on the site.
+3. Back in Talus, press **I changed it on the site**. Talus erases the imported password; from now on the entry's
+   password is rebuilt.
+
+Only confirm once the site has accepted the new password. **New password…** (rotate) on an imported entry also erases
+the imported password, so use it only when you are changing the password on the site.
+
 ## Keyboard shortcuts
 
 | Keys | Does |
@@ -178,8 +222,8 @@ icon. Failed or denied requests show the reason in red. The log never holds a pa
 
 ## Questions
 
-**Why can't I import my old passwords?** Talus passwords are computed, so it cannot reproduce a password it did not
-make. Rotate each login to a Talus password as you go, or keep an old one in a secret custom field meanwhile.
+**Can I import from Bitwarden or 1Password?** Not yet: only Google Passwords / Chrome CSV exports. Talus passwords are
+computed, so an imported password is kept (encrypted) only until you switch the site to its Talus password.
 
 **What if someone copies my vault file?** They also need your device key (160 random bits) and your phrase. Without
 both, the file is noise.

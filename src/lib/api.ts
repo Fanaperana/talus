@@ -14,12 +14,14 @@ export interface Entry {
   id: string; title: string; site: string; login: string; email: string; url: string; notes: string;
   tags: string[]; fields: Field[]; recipe: Recipe; counter: number;
   created_at: string; updated_at: string; password_changed_at: string; last_used: string | null;
+  /** Still using a password imported from another manager. */
+  imported: boolean;
 }
 
 export interface EntrySummary {
   id: string; title: string; site: string; login: string; email: string; url: string; tags: string[];
   recipe_kind: 'words' | 'chars'; bits: number; counter: number; field_count: number;
-  updated_at: string; password_changed_at: string; last_used: string | null;
+  updated_at: string; password_changed_at: string; last_used: string | null; imported: boolean;
 }
 
 export interface EntryPatch {
@@ -33,6 +35,8 @@ export interface TokenInfo { id: string; name: string; scope: Scope; scope_text:
 export interface AuditEvent { at: string; actor: string; action: string; target: string | null; error: string | null }
 export interface Status { exists: boolean; unlocked: boolean; dir: string; vault_id: string | null; created_at: string | null }
 export interface McpStatus { running: boolean; port: number; error: string | null }
+export interface ImportPreview { rows: { title: string; site: string; login: string }[]; without_password: number }
+export interface ImportResult { added: number; duplicates: number; skipped: number }
 export interface ApprovalEvent { id: string; token_name: string; entry_title: string; what: string; expires_in_s: number }
 
 /** Typed wrappers of every Tauri command. */
@@ -65,6 +69,10 @@ export const api = {
   mcpStatus: () => invoke<McpStatus>('mcp_status'),
   changePhrase: (current: string, next: string) => invoke<void>('change_phrase', { current, new: next }),
   showKit: (phrase: string) => invoke<string>('show_kit', { phrase }),
+  importPreview: (csv: string) => invoke<ImportPreview>('import_preview', { csv }),
+  importCommit: (csv: string) => invoke<ImportResult>('import_commit', { csv }),
+  copyRebuilt: (id: string) => invoke<number>('copy_rebuilt', { id }),
+  switchToRebuilt: (id: string) => invoke<Entry>('switch_to_rebuilt', { id }),
   answerApproval: (id: string, answer: 'deny' | 'once' | 'ten_minutes') => invoke<boolean>('answer_approval', { id, answer }),
 };
 

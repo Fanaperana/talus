@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
-export type Route = { page: 'entries'; tag?: string } | { page: 'generator' } | { page: 'agents' } | { page: 'activity' } | { page: 'settings' };
+export type Route = { page: 'entries'; tag?: string; imported?: boolean } | { page: 'generator' } | { page: 'agents' } | { page: 'activity' } | { page: 'settings' };
 
 interface AppCtx {
   route: Route;
@@ -27,5 +27,5 @@ export function useApp() {
 }
 
 export function routeKey(r: Route) {
-  return r.page === 'entries' ? `entries:${r.tag ?? ''}` : r.page;
+  return r.page === 'entries' ? `entries:${r.tag ?? ''}:${r.imported ? 'imported' : ''}` : r.page;
 }

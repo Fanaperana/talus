@@ -1,4 +1,5 @@
-import { AtSign, CalendarClock, Copy, Eye, EyeOff, Globe, Hash, KeyRound, Link, ListPlus, NotebookText, Pencil, Plus, RotateCw, ShieldCheck, Trash2, Type, User } from 'lucide-react';
+import { ArrowRightLeft, AtSign, CalendarClock, Copy, Eye, EyeOff, Globe, Hash, KeyRound, Link, ListPlus, NotebookText, Pencil, Plus, RotateCw, ShieldCheck, Trash2, Type, User } from 'lucide-react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataTable, PeekPanel, type Column } from '@/components/data-table';
 import { recipeBits, recipeText } from '@/components/recipe';
@@ -9,6 +10,7 @@ import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { cn, day, message, relative } from '@/lib/utils';
 import { EntryForm } from './entry-form';
+import { SwitchDialog } from './import';
 
 /** A letter tile with a stable tint for an entry. */
 function Avatar({ title }: { title: string }) {
@@ -21,7 +23,7 @@ function Avatar({ title }: { title: string }) {
 const columns: Column<EntrySummary>[] = [
   { id: 'title', label: 'Name', icon: <Type />, width: 'minmax(220px,1fr)', render: (r) => <><Avatar title={r.title} /><span className="truncate">{r.title}</span>{r.title !== r.site && <span className="truncate text-[12px] text-faint">{r.site}</span>}</> },
   { id: 'login', label: 'Login', icon: <User />, width: '180px', wide: true, render: (r) => <span className="truncate text-muted-foreground">{r.login || r.email || '—'}</span> },
-  { id: 'strength', label: 'Password', icon: <ShieldCheck />, width: '130px', render: (r) => { const s = strength(r.bits); return <Pill tone={s.tone} title={bitsText(r.bits)}>{s.label}</Pill>; } },
+  { id: 'strength', label: 'Password', icon: <ShieldCheck />, width: '130px', render: (r) => { if (r.imported) return <Pill tone="amber" icon={ArrowRightLeft} title="Imported password: switch it to a Talus password">Imported</Pill>; const s = strength(r.bits); return <Pill tone={s.tone} title={bitsText(r.bits)}>{s.label}</Pill>; } },
   { id: 'tags', label: 'Tags', icon: <Hash />, width: '170px', wide: true, render: (r) => r.tags.map((t) => <TagPill key={t} tag={t} />) },
   { id: 'used', label: 'Last used', icon: <CalendarClock />, width: '110px', wide: true, render: (r) => <span className="tabular-nums text-muted-foreground">{r.last_used ? relative(r.last_used) : 'Never'}</span> },
 ];
@@ -42,6 +44,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
   const [revealedFields, setRevealedFields] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     api.getEntry(id).then(setE, () => onGone());
@@ -88,6 +91,13 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
           </div>
         </div>
 
+        {e.imported && (
+          <div className="flex items-center gap-2.5 rounded-lg bg-amber-soft px-3 py-2 text-[12.5px] text-amber">
+            <ArrowRightLeft className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">Imported password. Talus keeps it until you switch this site to a Talus password.</span>
+            <Button size="sm" onClick={() => setSwitching(true)}>Switch…</Button>
+          </div>
+        )}
         <div className="rounded-lg border border-border bg-card p-3 shadow-xs">
           <div className="flex items-center gap-2">
             <KeyRound className="size-4 text-signal" />
@@ -100,12 +110,12 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
             <Button variant="primary" onClick={() => void copyPw()}><Copy /> Copy</Button>
           </div>
           <div className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
-            <span>{recipeText(e.recipe)}</span><span>·</span><span className="tabular-nums">{bitsText(bits)}</span>
+            {e.imported ? <span>Imported password · after the switch: {recipeText(e.recipe)}</span> : <><span>{recipeText(e.recipe)}</span><span>·</span><span className="tabular-nums">{bitsText(bits)}</span></>}
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          <Stat icon={ShieldCheck} label={st.label} value={<span className="tabular-nums">{Math.round(bits)} bits</span>} tone={toneText[st.tone]} />
+          {e.imported ? <Stat icon={ArrowRightLeft} label="Imported" value="To switch" tone="text-amber" onClick={() => setSwitching(true)} /> : <Stat icon={ShieldCheck} label={st.label} value={<span className="tabular-nums">{Math.round(bits)} bits</span>} tone={toneText[st.tone]} />}
           <Stat icon={RotateCw} label="Version" value={e.counter + 1} />
           <Stat icon={CalendarClock} label="Changed" value={relative(e.password_changed_at)} />
         </div>
@@ -114,7 +124,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         <Prop icon={Globe} label="Site">{e.site}</Prop>
         <Prop icon={User} label="Login">{e.login ? <><span className="truncate">{e.login}</span><CopyButton label="Copy login" onCopy={() => void plain(e.login, 'Login')} /></> : <span className="text-faint">Empty</span>}</Prop>
         <Prop icon={AtSign} label="Email">{e.email ? <><span className="truncate">{e.email}</span><CopyButton label="Copy email" onCopy={() => void plain(e.email, 'Email')} /></> : <span className="text-faint">Empty</span>}</Prop>
-        <Prop icon={Link} label="URL">{e.url ? <span className="truncate text-blue" title={e.url}>{e.url}</span> : <span className="text-faint">Empty</span>}</Prop>
+        <Prop icon={Link} label="URL">{e.url ? (/^https?:\/\//i.test(e.url) ? <button type="button" onClick={() => void openUrl(e.url)} className="truncate text-blue hover:underline" title={`Open ${e.url}`}>{e.url}</button> : <span className="truncate" title={e.url}>{e.url}</span>) : <span className="text-faint">Empty</span>}</Prop>
         <Prop icon={Hash} label="Tags">{e.tags.length ? e.tags.map((t) => <TagPill key={t} tag={t} />) : <span className="text-faint">Empty</span>}</Prop>
         <Prop icon={CalendarClock} label="Created">{day(e.created_at)}</Prop>
         {e.fields.length > 0 && <SectionLabel>Custom fields</SectionLabel>}
@@ -137,6 +147,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         )}
       </div>
 
+      <SwitchDialog entry={e} open={switching} onOpenChange={setSwitching} onDone={refresh} />
       <Dialog open={confirmRotate} onOpenChange={setConfirmRotate} title="Make a new password?" description={<>The current password for <b>{e.title}</b> stops being rebuilt. Change it on the site right after, using the new one.</>}>
         <div className="flex justify-end gap-2">
           <Button onClick={() => setConfirmRotate(false)}>Cancel</Button>
@@ -153,7 +164,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
   );
 }
 
-export function Entries({ tag, addSignal }: { tag?: string; addSignal: number }) {
+export function Entries({ tag, imported, addSignal, onImport }: { tag?: string; imported?: boolean; addSignal: number; onImport(): void }) {
   const { version, refresh } = useApp();
   const [rows, setRows] = useState<EntrySummary[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -163,8 +174,8 @@ export function Entries({ tag, addSignal }: { tag?: string; addSignal: number })
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    api.listEntries(query, tag).then((r) => { setRows(r); setLoaded(true); }, () => setLoaded(true));
-  }, [query, tag, version]);
+    api.listEntries(query, tag).then((r) => { setRows(imported ? r.filter((x) => x.imported) : r); setLoaded(true); }, () => setLoaded(true));
+  }, [query, tag, imported, version]);
   useEffect(() => {
     if (addSignal) setForm({ open: true, entry: null });
   }, [addSignal]);
@@ -172,7 +183,7 @@ export function Entries({ tag, addSignal }: { tag?: string; addSignal: number })
 
   return (
     <PageFrame
-      title={<span className="flex items-center gap-2">{tag ? `#${tag}` : 'All entries'}<span className="text-[12px] font-normal tabular-nums text-faint">{rows.length}</span></span>}
+      title={<span className="flex items-center gap-2">{imported ? 'To switch' : tag ? `#${tag}` : 'All entries'}<span className="text-[12px] font-normal tabular-nums text-faint">{rows.length}</span></span>}
       actions={<>
         <Input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter…" className="w-56" aria-label="Filter entries" />
         <Button variant="primary" onClick={() => setForm({ open: true, entry: null })}><Plus /> New entry</Button>
@@ -188,8 +199,8 @@ export function Entries({ tag, addSignal }: { tag?: string; addSignal: number })
           onPeek={setPeek}
           searchRef={search}
           emptyIcon={KeyRound}
-          emptyTitle={query || tag ? 'Nothing matches' : 'No entries yet'}
-          emptyText={query || tag ? 'Try fewer words or another tag.' : 'Press New entry. Give it a site and a login, and Talus builds the password.'}
+          emptyTitle={imported ? 'Nothing left to switch' : query || tag ? 'Nothing matches' : 'No entries yet'}
+          emptyText={imported ? 'Every imported login now uses its Talus password.' : query || tag ? 'Try fewer words or another tag.' : <>Press New entry. Give it a site and a login, and Talus builds the password. Or <button className="text-blue hover:underline" onClick={onImport}>import from Google Passwords</button>.</>}
         />
       )}
       <EntryForm open={form.open} onOpenChange={(open) => setForm({ ...form, open })} entry={form.entry} onSaved={(e) => { refresh(); setPeek(e.id); }} />

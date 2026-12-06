@@ -116,6 +116,7 @@ The full reasoning, alternatives and failure cases are in [docs/decisions/key-de
 | Entropy, 6 diceware words | 77.5 bits | 6 × log₂ 7776 |
 | Entropy, default site password (5 words, capitals, 2 digits) | 71.3 bits | `Recipe::bits` |
 | Device key | 160 bits | 20 bytes from the OS random source |
+| Windows installer | 2.78 MiB | `pnpm tauri build` (NSIS, release with LTO) |
 
 ## Project layout
 

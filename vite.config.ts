@@ -11,7 +11,7 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(here, 'src') } },
   clearScreen: false,
   server: {
-    port: 1440,
+    port: 1441,
     strictPort: true,
     watch: { ignored: ['**/src-tauri/**'] },
   },

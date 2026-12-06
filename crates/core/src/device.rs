@@ -35,7 +35,10 @@ impl DeviceStore for KeyringStore {
     fn get(&self, vault_id: &str) -> Result<Option<DeviceKey>> {
         match Self::entry(vault_id)?.get_secret() {
             Ok(bytes) => {
-                let arr: [u8; DEVICE_KEY_LEN] = bytes.as_slice().try_into().map_err(|_| Error::Store("stored device key has the wrong length".into()))?;
+                let arr: [u8; DEVICE_KEY_LEN] = bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| Error::Store("stored device key has the wrong length".into()))?;
                 Ok(Some(Zeroizing::new(arr)))
             }
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -44,7 +47,9 @@ impl DeviceStore for KeyringStore {
     }
 
     fn put(&self, vault_id: &str, key: &[u8; DEVICE_KEY_LEN]) -> Result<()> {
-        Self::entry(vault_id)?.set_secret(key).map_err(|e| Error::Store(e.to_string()))
+        Self::entry(vault_id)?
+            .set_secret(key)
+            .map_err(|e| Error::Store(e.to_string()))
     }
 
     fn delete(&self, vault_id: &str) -> Result<()> {
@@ -61,10 +66,18 @@ pub struct MemoryStore(Mutex<HashMap<String, [u8; DEVICE_KEY_LEN]>>);
 
 impl DeviceStore for MemoryStore {
     fn get(&self, vault_id: &str) -> Result<Option<DeviceKey>> {
-        Ok(self.0.lock().expect("lock").get(vault_id).map(|k| Zeroizing::new(*k)))
+        Ok(self
+            .0
+            .lock()
+            .expect("lock")
+            .get(vault_id)
+            .map(|k| Zeroizing::new(*k)))
     }
     fn put(&self, vault_id: &str, key: &[u8; DEVICE_KEY_LEN]) -> Result<()> {
-        self.0.lock().expect("lock").insert(vault_id.to_string(), *key);
+        self.0
+            .lock()
+            .expect("lock")
+            .insert(vault_id.to_string(), *key);
         Ok(())
     }
     fn delete(&self, vault_id: &str) -> Result<()> {
@@ -112,7 +125,11 @@ fn check_group(key: &[u8]) -> String {
 /// The recovery kit text for a device key: 8 groups of 4, then a 4-character check group.
 pub fn encode(key: &[u8; DEVICE_KEY_LEN]) -> String {
     let body = base32(key);
-    let mut groups: Vec<String> = body.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect();
+    let mut groups: Vec<String> = body
+        .as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect();
     groups.push(check_group(key));
     groups.join("-")
 }

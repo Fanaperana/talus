@@ -263,7 +263,7 @@ export function Dialog({ open, onOpenChange, title, description, children, width
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="block space-y-1">
-      <span className="text-[12px] font-medium text-muted-foreground">{label}</span>
+      <span className="block text-[12px] font-medium text-muted-foreground">{label}</span>
       {children}
       {hint && <span className="block text-[11.5px] text-faint">{hint}</span>}
     </label>

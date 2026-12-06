@@ -24,15 +24,29 @@ pub struct EntryPatch {
 #[derive(Clone, Debug)]
 pub enum Change {
     AddEntry(EntryPatch),
-    UpdateEntry { id: String, patch: EntryPatch },
-    DeleteEntry { id: String },
+    UpdateEntry {
+        id: String,
+        patch: EntryPatch,
+    },
+    DeleteEntry {
+        id: String,
+    },
     /// Bump the counter: a new password, same recipe.
-    RotatePassword { id: String },
+    RotatePassword {
+        id: String,
+    },
     /// Record that the password was copied or shown.
-    MarkUsed { id: String },
+    MarkUsed {
+        id: String,
+    },
     SetSettings(Settings),
-    CreateToken { name: String, scope: Scope },
-    RevokeToken { id: String },
+    CreateToken {
+        name: String,
+        scope: Scope,
+    },
+    RevokeToken {
+        id: String,
+    },
 }
 
 impl Change {
@@ -51,13 +65,20 @@ impl Change {
 
     fn target(&self) -> Option<&str> {
         match self {
-            Change::UpdateEntry { id, .. } | Change::DeleteEntry { id } | Change::RotatePassword { id } | Change::MarkUsed { id } | Change::RevokeToken { id } => Some(id),
+            Change::UpdateEntry { id, .. }
+            | Change::DeleteEntry { id }
+            | Change::RotatePassword { id }
+            | Change::MarkUsed { id }
+            | Change::RevokeToken { id } => Some(id),
             _ => None,
         }
     }
 
     fn user_only(&self) -> bool {
-        matches!(self, Change::SetSettings(_) | Change::CreateToken { .. } | Change::RevokeToken { .. })
+        matches!(
+            self,
+            Change::SetSettings(_) | Change::CreateToken { .. } | Change::RevokeToken { .. }
+        )
     }
 }
 
@@ -65,7 +86,10 @@ impl Change {
 pub enum Outcome {
     Entry(Box<Entry>),
     /// The token secret is shown once.
-    Token { info: TokenInfo, secret: String },
+    Token {
+        info: TokenInfo,
+        secret: String,
+    },
     Done,
 }
 
@@ -75,7 +99,9 @@ const MAX_NOTES: usize = 20_000;
 fn clean_line(label: &str, s: &str) -> Result<String> {
     let t = s.trim();
     if t.chars().count() > MAX_TEXT {
-        return Err(Error::Invalid(format!("{label} is longer than {MAX_TEXT} characters")));
+        return Err(Error::Invalid(format!(
+            "{label} is longer than {MAX_TEXT} characters"
+        )));
     }
     if t.chars().any(char::is_control) {
         return Err(Error::Invalid(format!("{label} has a control character")));
@@ -86,7 +112,9 @@ fn clean_line(label: &str, s: &str) -> Result<String> {
 fn clean_tags(tags: &[String]) -> Result<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for t in tags {
-        let t = clean_line("a tag", t.trim().trim_start_matches('#'))?.to_lowercase().replace(' ', "-");
+        let t = clean_line("a tag", t.trim().trim_start_matches('#'))?
+            .to_lowercase()
+            .replace(' ', "-");
         if !t.is_empty() && !out.contains(&t) {
             out.push(t);
         }
@@ -113,7 +141,9 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
     }
     if let Some(v) = &p.notes {
         if v.chars().count() > MAX_NOTES {
-            return Err(Error::Invalid(format!("notes are longer than {MAX_NOTES} characters")));
+            return Err(Error::Invalid(format!(
+                "notes are longer than {MAX_NOTES} characters"
+            )));
         }
         e.notes.clone_from(v);
     }
@@ -130,7 +160,11 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
             if f.value.chars().count() > MAX_NOTES {
                 return Err(Error::Invalid(format!("field {name} is too long")));
             }
-            out.push(Field { name, value: f.value.clone(), secret: f.secret });
+            out.push(Field {
+                name,
+                value: f.value.clone(),
+                secret: f.secret,
+            });
         }
         e.fields = out;
     }
@@ -139,7 +173,9 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
         e.recipe = r.clone();
     }
     if e.site.is_empty() {
-        return Err(Error::Invalid("an entry needs a site (it builds the password)".into()));
+        return Err(Error::Invalid(
+            "an entry needs a site (it builds the password)".into(),
+        ));
     }
     if e.title.is_empty() {
         e.title.clone_from(&e.site);
@@ -148,13 +184,18 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
 }
 
 fn find<'a>(entries: &'a mut [Entry], id: &str, scope: Option<&Scope>) -> Result<&'a mut Entry> {
-    entries.iter_mut().find(|e| e.id == id && scope.is_none_or(|s| s.allows(e))).ok_or_else(|| Error::NotFound(format!("no entry with id {id}")))
+    entries
+        .iter_mut()
+        .find(|e| e.id == id && scope.is_none_or(|s| s.allows(e)))
+        .ok_or_else(|| Error::NotFound(format!("no entry with id {id}")))
 }
 
 /// Apply a change for an actor. `scope` is the agent's scope (entries outside it do not exist).
 pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) -> Result<Outcome> {
     if matches!(actor, Actor::Agent { .. }) && change.user_only() {
-        return Err(Error::Denied("only you can change settings and tokens, in the app".into()));
+        return Err(Error::Denied(
+            "only you can change settings and tokens, in the app".into(),
+        ));
     }
     let name = change.audit_name();
     let target = change.target().map(str::to_string);
@@ -193,7 +234,9 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                 let e = find(&mut b.entries, &id, scope)?;
                 let pw_changed = apply_patch(e, &patch)?;
                 if scope.is_some_and(|s| !s.allows(e)) {
-                    return Err(Error::Denied("that change would move the entry out of your access".into()));
+                    return Err(Error::Denied(
+                        "that change would move the entry out of your access".into(),
+                    ));
                 }
                 e.updated_at.clone_from(&now);
                 if pw_changed {
@@ -208,7 +251,10 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
             }
             Change::RotatePassword { id } => {
                 let e = find(&mut b.entries, &id, scope)?;
-                e.counter = e.counter.checked_add(1).ok_or_else(|| Error::Invalid("counter is at its limit".into()))?;
+                e.counter = e
+                    .counter
+                    .checked_add(1)
+                    .ok_or_else(|| Error::Invalid("counter is at its limit".into()))?;
                 e.updated_at.clone_from(&now);
                 e.password_changed_at = now;
                 Ok(Outcome::Entry(Box::new(e.clone())))
@@ -222,20 +268,35 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                 b.settings = s;
                 Ok(Outcome::Done)
             }
-            Change::CreateToken { name, scope: tscope } => {
+            Change::CreateToken {
+                name,
+                scope: tscope,
+            } => {
                 let name = clean_line("the token name", &name)?;
                 if name.is_empty() {
                     return Err(Error::Invalid("the token needs a name".into()));
                 }
                 let tags_any = clean_tags(&tscope.tags_any)?;
                 let secret = crate::tokens::new_secret();
-                let t = Token { id: uuid::Uuid::new_v4().to_string(), name, hash: crate::tokens::hash(v, &secret), scope: Scope { tags_any, ..tscope }, created_at: now, last_used: None, revoked: false };
+                let t = Token {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name,
+                    hash: crate::tokens::hash(v, &secret),
+                    scope: Scope { tags_any, ..tscope },
+                    created_at: now,
+                    last_used: None,
+                    revoked: false,
+                };
                 let info = TokenInfo::from(&t);
                 b.tokens.push(t);
                 Ok(Outcome::Token { info, secret })
             }
             Change::RevokeToken { id } => {
-                let t = b.tokens.iter_mut().find(|t| t.id == id).ok_or_else(|| Error::NotFound("no such token".into()))?;
+                let t = b
+                    .tokens
+                    .iter_mut()
+                    .find(|t| t.id == id)
+                    .ok_or_else(|| Error::NotFound("no such token".into()))?;
                 t.revoked = true;
                 Ok(Outcome::Done)
             }
@@ -260,7 +321,12 @@ mod tests {
     use crate::vault::test_vault;
 
     fn add(v: &Vault, site: &str, tags: &[&str]) -> Entry {
-        let p = EntryPatch { site: Some(site.into()), login: Some("ana".into()), tags: Some(tags.iter().map(|s| s.to_string()).collect()), ..Default::default() };
+        let p = EntryPatch {
+            site: Some(site.into()),
+            login: Some("ana".into()),
+            tags: Some(tags.iter().map(|s| s.to_string()).collect()),
+            ..Default::default()
+        };
         match apply(v, &Actor::User, None, Change::AddEntry(p)).unwrap() {
             Outcome::Entry(e) => *e,
             o => panic!("{o:?}"),
@@ -276,15 +342,40 @@ mod tests {
         let p0 = entries::password(&v, &e.id).unwrap();
 
         // Details that do not feed the password leave it alone.
-        let upd = EntryPatch { email: Some("ana@example.org".into()), notes: Some("2FA on phone".into()), ..Default::default() };
-        apply(&v, &Actor::User, None, Change::UpdateEntry { id: e.id.clone(), patch: upd }).unwrap();
+        let upd = EntryPatch {
+            email: Some("ana@example.org".into()),
+            notes: Some("2FA on phone".into()),
+            ..Default::default()
+        };
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::UpdateEntry {
+                id: e.id.clone(),
+                patch: upd,
+            },
+        )
+        .unwrap();
         assert_eq!(entries::password(&v, &e.id).unwrap(), p0);
 
-        apply(&v, &Actor::User, None, Change::RotatePassword { id: e.id.clone() }).unwrap();
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::RotatePassword { id: e.id.clone() },
+        )
+        .unwrap();
         let p1 = entries::password(&v, &e.id).unwrap();
         assert_ne!(p1, p0);
 
-        apply(&v, &Actor::User, None, Change::DeleteEntry { id: e.id.clone() }).unwrap();
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::DeleteEntry { id: e.id.clone() },
+        )
+        .unwrap();
         assert!(entries::get(&v, &e.id).is_err());
 
         let actions: Vec<String> = v.read(|b| b.audit.iter().map(|a| a.action.clone()).collect());
@@ -296,13 +387,43 @@ mod tests {
     #[test]
     fn invalid_input_is_refused_and_not_saved() {
         let (_d, v, _s) = test_vault();
-        let r = apply(&v, &Actor::User, None, Change::AddEntry(EntryPatch { title: Some("no site".into()), ..Default::default() }));
+        let r = apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::AddEntry(EntryPatch {
+                title: Some("no site".into()),
+                ..Default::default()
+            }),
+        );
         assert!(matches!(r, Err(Error::Invalid(_))));
-        let bad = EntryPatch { site: Some("x.com".into()), fields: Some(vec![Field { name: " ".into(), value: "v".into(), secret: false }]), ..Default::default() };
+        let bad = EntryPatch {
+            site: Some("x.com".into()),
+            fields: Some(vec![Field {
+                name: " ".into(),
+                value: "v".into(),
+                secret: false,
+            }]),
+            ..Default::default()
+        };
         assert!(apply(&v, &Actor::User, None, Change::AddEntry(bad)).is_err());
-        assert!(apply(&v, &Actor::User, None, Change::AddEntry(EntryPatch { site: Some("a\u{0}b".into()), ..Default::default() })).is_err());
+        assert!(
+            apply(
+                &v,
+                &Actor::User,
+                None,
+                Change::AddEntry(EntryPatch {
+                    site: Some("a\u{0}b".into()),
+                    ..Default::default()
+                })
+            )
+            .is_err()
+        );
         assert_eq!(v.read(|b| b.entries.len()), 0);
-        assert!(v.read(|b| b.audit.iter().any(|a| a.error.is_some())), "failures are audited");
+        assert!(
+            v.read(|b| b.audit.iter().any(|a| a.error.is_some())),
+            "failures are audited"
+        );
     }
 
     #[test]
@@ -310,31 +431,110 @@ mod tests {
         let (_d, v, _s) = test_vault();
         let work = add(&v, "jira.example.com", &["work"]);
         let home = add(&v, "bank.example", &["home"]);
-        let agent = Actor::Agent { token_id: "t".into(), name: "claude".into() };
-        let scope = Scope { write: true, tags_any: vec!["work".into()], ..Default::default() };
-        assert!(matches!(apply(&v, &agent, Some(&scope), Change::SetSettings(Settings::default())), Err(Error::Denied(_))));
-        assert!(matches!(apply(&v, &agent, Some(&scope), Change::CreateToken { name: "x".into(), scope: Scope::default() }), Err(Error::Denied(_))));
-        assert!(matches!(apply(&v, &agent, Some(&scope), Change::DeleteEntry { id: home.id.clone() }), Err(Error::NotFound(_))));
-        assert!(apply(&v, &agent, Some(&scope), Change::RotatePassword { id: work.id.clone() }).is_ok());
+        let agent = Actor::Agent {
+            token_id: "t".into(),
+            name: "claude".into(),
+        };
+        let scope = Scope {
+            write: true,
+            tags_any: vec!["work".into()],
+            ..Default::default()
+        };
+        assert!(matches!(
+            apply(
+                &v,
+                &agent,
+                Some(&scope),
+                Change::SetSettings(Settings::default())
+            ),
+            Err(Error::Denied(_))
+        ));
+        assert!(matches!(
+            apply(
+                &v,
+                &agent,
+                Some(&scope),
+                Change::CreateToken {
+                    name: "x".into(),
+                    scope: Scope::default()
+                }
+            ),
+            Err(Error::Denied(_))
+        ));
+        assert!(matches!(
+            apply(
+                &v,
+                &agent,
+                Some(&scope),
+                Change::DeleteEntry {
+                    id: home.id.clone()
+                }
+            ),
+            Err(Error::NotFound(_))
+        ));
+        assert!(
+            apply(
+                &v,
+                &agent,
+                Some(&scope),
+                Change::RotatePassword {
+                    id: work.id.clone()
+                }
+            )
+            .is_ok()
+        );
         // Moving an entry out of its scope is refused; adding one puts it inside.
-        let out = EntryPatch { tags: Some(vec!["home".into()]), ..Default::default() };
-        assert!(matches!(apply(&v, &agent, Some(&scope), Change::UpdateEntry { id: work.id.clone(), patch: out }), Err(Error::Denied(_))));
-        let Outcome::Entry(e) = apply(&v, &agent, Some(&scope), Change::AddEntry(EntryPatch { site: Some("new.example".into()), ..Default::default() })).unwrap() else { panic!() };
+        let out = EntryPatch {
+            tags: Some(vec!["home".into()]),
+            ..Default::default()
+        };
+        assert!(matches!(
+            apply(
+                &v,
+                &agent,
+                Some(&scope),
+                Change::UpdateEntry {
+                    id: work.id.clone(),
+                    patch: out
+                }
+            ),
+            Err(Error::Denied(_))
+        ));
+        let Outcome::Entry(e) = apply(
+            &v,
+            &agent,
+            Some(&scope),
+            Change::AddEntry(EntryPatch {
+                site: Some("new.example".into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap() else {
+            panic!()
+        };
         assert_eq!(e.tags, ["work"]);
         assert_eq!(entries::list(&v, "", None, Some(&scope)).len(), 2);
         assert!(v.read(|b| b.audit.iter().any(|a| a.actor == "agent:claude")));
     }
 
     #[test]
-    fn search_is_prefix_on_every_word() {
+    fn search_matches_inside_words() {
         let (_d, v, _s) = test_vault();
         add(&v, "github.com", &["work"]);
         add(&v, "bank.example", &["home"]);
         assert_eq!(entries::list(&v, "git", None, None).len(), 1);
+        assert_eq!(
+            entries::list(&v, "ank", None, None).len(),
+            1,
+            "inside a word: bank"
+        );
         assert_eq!(entries::list(&v, "ana", None, None).len(), 2);
         assert_eq!(entries::list(&v, "ana wor", None, None).len(), 1);
         assert_eq!(entries::list(&v, "", Some("home"), None).len(), 1);
-        assert_eq!(entries::tags(&v), vec![("home".to_string(), 1), ("work".to_string(), 1)]);
+        assert_eq!(
+            entries::tags(&v),
+            vec![("home".to_string(), 1), ("work".to_string(), 1)]
+        );
     }
 
     #[test]
@@ -342,8 +542,24 @@ mod tests {
         let (_d, v, _s) = test_vault();
         let e = add(&v, "github.com", &[]);
         let pw = entries::password(&v, &e.id).unwrap();
-        let p = EntryPatch { fields: Some(vec![Field { name: "PIN".into(), value: "4921-secret".into(), secret: true }]), ..Default::default() };
-        apply(&v, &Actor::User, None, Change::UpdateEntry { id: e.id.clone(), patch: p }).unwrap();
+        let p = EntryPatch {
+            fields: Some(vec![Field {
+                name: "PIN".into(),
+                value: "4921-secret".into(),
+                secret: true,
+            }]),
+            ..Default::default()
+        };
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::UpdateEntry {
+                id: e.id.clone(),
+                patch: p,
+            },
+        )
+        .unwrap();
         let log = v.read(|b| serde_json::to_string(&b.audit).unwrap());
         assert!(!log.contains(pw.as_str()) && !log.contains("4921-secret"));
     }

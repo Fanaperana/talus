@@ -1,0 +1,157 @@
+<div align="center">
+
+<img src="assets/icon.svg" width="88" alt="Talus icon: a die showing five" />
+
+# Talus
+
+**A password vault where nothing worth stealing is stored.**
+Passwords are rebuilt from dice-made secrets when you need them. The vault opens only with a diceware phrase *and* a
+key that lives on your device. AI agents can use it over MCP without ever seeing a password unless you click Allow.
+
+[![CI](https://github.com/Fanaperana/talus/actions/workflows/ci.yml/badge.svg)](https://github.com/Fanaperana/talus/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/core-Rust-B7410E?logo=rust&logoColor=white)
+![React 19](https://img.shields.io/badge/UI-React%2019-61DAFB?logo=react&logoColor=black)
+![MCP](https://img.shields.io/badge/MCP-ready-7C3AED)
+![Platform](https://img.shields.io/badge/tested%20on-Windows%2011-0078D4?logo=windows&logoColor=white)
+![Passwords stored](https://img.shields.io/badge/passwords%20stored-0-success)
+![Tests](https://img.shields.io/badge/tests-41%20passing-success)
+
+<img src="docs/screenshots/entries-light.png" alt="Talus: entries list with the Nordbank entry open in the side preview" width="900" />
+
+</div>
+
+## Why
+
+Password vaults usually fall in one of three ways:
+
+1. **The vault file is copied, then the master password is guessed offline.** That is how breached vault backups get
+   cracked: the master password is the only thing between the attacker and everything.
+2. **The master password is weak or reused.**
+3. **Something on the machine reads secrets:** malware, the clipboard history, or now an AI agent with too much access.
+
+Talus is built against all three:
+
+| Threat | What Talus does |
+| --- | --- |
+| Copied vault file | Opening needs your phrase **plus** a 160-bit device key kept in the OS credential store. The file alone is useless, however weak your phrase. |
+| Weak master password | The phrase is rolled with dice from the EFF list of 7,776 words: 6 words = 77.5 bits. You can roll **real dice** and type the faces. |
+| Stored passwords leaking | There are none. Each entry keeps a *recipe* (site, login, counter, rules); the password is computed from a 256-bit seed when you copy it. |
+| Clipboard | Copied secrets are excluded from Windows clipboard history and cloud sync, and cleared after 20 s if still on the clipboard. |
+| AI agents | Scoped MCP tokens. Agents can read details and *copy* a password to your clipboard without seeing it. Seeing one needs your click in the app. |
+
+## Screenshots
+
+| Roll your phrase | Generator with real dice |
+| --- | --- |
+| <img src="docs/screenshots/create.png" alt="Creating a vault: six words in a 3 by 2 grid, each with its five dice" /> | <img src="docs/screenshots/generator.png" alt="Generator: eight words from typed dice rolls, 103.4 bits" /> |
+| **An agent asks for a secret** | **Edit an entry** |
+| <img src="docs/screenshots/approval.png" alt="Approval dialog: Claude Code asks for the Card PIN of Nordbank" /> | <img src="docs/screenshots/entry-form.png" alt="Entry form with the live rebuilt password and recipe" /> |
+| **Agents and tokens** | **Dark mode** |
+| <img src="docs/screenshots/agents.png" alt="Agents page with MCP server running and two tokens" /> | <img src="docs/screenshots/entries-dark.png" alt="Entries in dark mode" /> |
+
+The **[user manual](docs/MANUAL.md)** walks through every screen.
+
+## Requirements
+
+- Windows 10 or 11 (tested on Windows 11). macOS and Linux builds compile the same code but are not tested yet.
+- [Rust](https://rustup.rs) 1.87 or newer, [Node.js](https://nodejs.org) 22, [pnpm](https://pnpm.io) 10.
+- The [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) (WebView2 and the MSVC build tools on Windows).
+
+## Install and run
+
+```bash
+git clone https://github.com/Fanaperana/talus.git
+cd talus
+pnpm install
+pnpm tauri dev          # run the app
+pnpm tauri build        # Windows installer in target/release/bundle/nsis/
+```
+
+The vault is stored in `%APPDATA%\io.sparsecore.talus\vault.talus`. Set `TALUS_DIR` to use another folder (handy
+for trying it out without touching a real vault).
+
+## Connect Claude Code (or any MCP client)
+
+1. In Talus, open **Agents**, turn on the MCP server, and press **New token**.
+2. Pick what the token may do (copy, reveal with approval, edit, limit to tags).
+3. Run the command it shows once:
+
+```bash
+claude mcp add --transport http talus http://127.0.0.1:47851/mcp --header "Authorization: Bearer tls_..."
+```
+
+Tools: `search_entries`, `get_entry`, `list_tags`, `generate_passphrase`, and with the right scope `copy_password`,
+`reveal_password`, `reveal_field`, `add_entry`, `update_entry`, `rotate_password`. The server listens on 127.0.0.1
+only, refuses browser origins other than localhost, and answers a locked vault exactly like a bad token.
+
+## How it works
+
+```
+phrase ─▶ Argon2id (64 MiB, 3 passes) ─┐
+                                       ├─▶ BLAKE3 derive_key ─▶ key-encryption key ─▶ unwraps the data key
+device key (OS credential store) ──────┘
+data key ─▶ XChaCha20-Poly1305 ─▶ vault body: entries, seed, tokens, audit log
+seed + (site, login, counter, recipe) ─▶ keyed BLAKE3 stream ─▶ uniform draws ─▶ your password
+```
+
+- **Diceware.** Words are drawn with rejection sampling, so all 7,776 are equally likely (a chi-square test over
+  777,600 draws checks it). Typed dice are mapped exactly like the EFF list: `11111` = abacus … `66666` = zoom; a
+  test checks every one of the 7,776 lines.
+- **Rebuilt passwords.** The same inputs always give the same password; change the site, the login, the recipe or
+  the counter and you get an unrelated one. A known-answer test pins the derivation so an update can never silently
+  change your passwords.
+- **Changing the phrase** re-wraps the data key. Your passwords stay the same, because they come from the seed.
+- **One write path.** Every change goes through `change::apply`, which validates it, saves atomically (temp file and
+  rename), rolls back on failure and writes an audit line that never contains a secret.
+
+The full reasoning, alternatives and failure cases are in [docs/decisions/key-design.md](docs/decisions/key-design.md).
+
+### Measured
+
+| What | Number | How |
+| --- | --- | --- |
+| Unlock key derivation (Argon2id 64 MiB, t=3) | 159 ms median of 5 | `cargo run --release -p talus-core --example kdf_time` on the dev desktop |
+| Entropy, 6 diceware words | 77.5 bits | 6 × log₂ 7776 |
+| Entropy, default site password (5 words, capitals, 2 digits) | 71.3 bits | `Recipe::bits` |
+| Device key | 160 bits | 20 bytes from the OS random source |
+
+## Project layout
+
+```
+crates/core/     all logic: crypto, diceware, rebuild, vault file, change log, tokens (no UI)
+crates/mcp/      MCP server over Streamable HTTP on 127.0.0.1
+src-tauri/       thin desktop shell: commands, clipboard, auto-lock, approvals
+src/             React 19 + Tailwind 4 UI
+docs/            brief, key design decision, user manual, screenshots
+```
+
+## Tests
+
+```bash
+cargo test --workspace                                   # 41 tests: core 34, MCP 7
+cargo clippy --workspace --all-targets -- -D warnings
+pnpm typecheck
+```
+
+The tests cover both unlock factors (wrong phrase, missing device key, wrong device key, recovery kit on a new
+device, typo in the kit), tampered and future-format vault files, rollback of failed writes, no secrets in the file or
+the audit log, uniform word and character draws, property tests on recipes, and every MCP rule (bad token, foreign
+origin, locked vault, tag scopes, copy without exposure, reveal denied and approved). CI runs them on Windows.
+
+## Known limits
+
+- Tested on Windows 11 only. macOS (Keychain) and Linux (Secret Service) are wired up but untested.
+- No browser autofill, no sync between devices, no import: a rebuilt vault cannot hold a password it did not make
+  (put such a secret in a **secret custom field** instead).
+- If you lose both the device key and the recovery kit, the vault cannot be opened. That is the point, so write the
+  kit down.
+- Malware running as you while the vault is unlocked can still read what you open. Talus narrows that window
+  (auto-lock, clipboard clearing, approvals) but cannot close it.
+- Not audited by a third party yet.
+
+## License
+
+[MIT](LICENSE). The EFF large wordlist is © Electronic Frontier Foundation, CC BY 3.0 US
+(see [NOTICE](crates/core/assets/wordlists/NOTICE.md)).

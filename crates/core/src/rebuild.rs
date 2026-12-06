@@ -42,24 +42,40 @@ pub enum Recipe {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe::Words { count: 5, separator: "-".into(), capitalize: true, digits: true, symbol: false }
+        Recipe::Words {
+            count: 5,
+            separator: "-".into(),
+            capitalize: true,
+            digits: true,
+            symbol: false,
+        }
     }
 }
 
 impl Recipe {
     pub fn check(&self) -> Result<()> {
         match self {
-            Recipe::Words { count, separator, .. } => {
+            Recipe::Words {
+                count, separator, ..
+            } => {
                 if !(diceware::MIN_WORDS..=diceware::MAX_WORDS).contains(&usize::from(*count)) {
-                    return Err(Error::Invalid(format!("a word password has {} to {} words", diceware::MIN_WORDS, diceware::MAX_WORDS)));
+                    return Err(Error::Invalid(format!(
+                        "a word password has {} to {} words",
+                        diceware::MIN_WORDS,
+                        diceware::MAX_WORDS
+                    )));
                 }
                 if separator.chars().count() > 1 || separator.chars().any(|c| c.is_alphanumeric()) {
-                    return Err(Error::Invalid("the separator is one symbol, a space, or nothing".into()));
+                    return Err(Error::Invalid(
+                        "the separator is one symbol, a space, or nothing".into(),
+                    ));
                 }
             }
             Recipe::Chars { length, .. } => {
                 if !(8..=128).contains(length) {
-                    return Err(Error::Invalid("a character password has 8 to 128 characters".into()));
+                    return Err(Error::Invalid(
+                        "a character password has 8 to 128 characters".into(),
+                    ));
                 }
                 if self.alphabet().is_empty() {
                     return Err(Error::Invalid("pick at least one kind of character".into()));
@@ -71,9 +87,22 @@ impl Recipe {
 
     fn sets(&self) -> Vec<&'static str> {
         match self {
-            Recipe::Chars { lower, upper, digits, symbols, .. } => {
-                [(*lower, LOWER), (*upper, UPPER), (*digits, DIGITS), (*symbols, SYMBOLS)].into_iter().filter(|(on, _)| *on).map(|(_, s)| s).collect()
-            }
+            Recipe::Chars {
+                lower,
+                upper,
+                digits,
+                symbols,
+                ..
+            } => [
+                (*lower, LOWER),
+                (*upper, UPPER),
+                (*digits, DIGITS),
+                (*symbols, SYMBOLS),
+            ]
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, s)| s)
+            .collect(),
             Recipe::Words { .. } => Vec::new(),
         }
     }
@@ -86,10 +115,23 @@ impl Recipe {
     /// "one of each kind" rule removes a small share of outcomes).
     pub fn bits(&self) -> f64 {
         match self {
-            Recipe::Words { count, digits, symbol, .. } => {
-                diceware::bits(usize::from(*count)) + if *digits { 100f64.log2() } else { 0.0 } + if *symbol { (SYMBOLS.len() as f64).log2() } else { 0.0 }
+            Recipe::Words {
+                count,
+                digits,
+                symbol,
+                ..
+            } => {
+                diceware::bits(usize::from(*count))
+                    + if *digits { 100f64.log2() } else { 0.0 }
+                    + if *symbol {
+                        (SYMBOLS.len() as f64).log2()
+                    } else {
+                        0.0
+                    }
             }
-            Recipe::Chars { length, .. } => f64::from(*length) * (self.alphabet().len() as f64).log2(),
+            Recipe::Chars { length, .. } => {
+                f64::from(*length) * (self.alphabet().len() as f64).log2()
+            }
         }
     }
 }
@@ -121,7 +163,12 @@ fn stream(seed: &Key, i: &Inputs<'_>) -> Xof {
     let key = seed.derive("talus/site/v1");
     let mut h = blake3::Hasher::new_keyed(&key.0);
     let recipe = serde_json::to_vec(i.recipe).expect("a recipe always serializes");
-    for part in [canonical(i.site).as_bytes(), canonical(i.login).as_bytes(), &i.counter.to_le_bytes(), &recipe] {
+    for part in [
+        canonical(i.site).as_bytes(),
+        canonical(i.login).as_bytes(),
+        &i.counter.to_le_bytes(),
+        &recipe,
+    ] {
         h.update(&(part.len() as u64).to_le_bytes());
         h.update(part);
     }
@@ -132,15 +179,29 @@ fn stream(seed: &Key, i: &Inputs<'_>) -> Xof {
 pub fn password(seed: &Key, i: &Inputs<'_>) -> Result<Zeroizing<String>> {
     i.recipe.check()?;
     if canonical(i.site).is_empty() {
-        return Err(Error::Invalid("an entry needs a site or a name to build its password".into()));
+        return Err(Error::Invalid(
+            "an entry needs a site or a name to build its password".into(),
+        ));
     }
     let mut src = stream(seed, i);
     Ok(Zeroizing::new(match i.recipe {
-        Recipe::Words { count, separator, capitalize, digits, symbol } => {
+        Recipe::Words {
+            count,
+            separator,
+            capitalize,
+            digits,
+            symbol,
+        } => {
             let words = diceware::draw_words(usize::from(*count), &mut src)?;
             let mut out = words
                 .iter()
-                .map(|w| if *capitalize { capitalized(&w.word) } else { w.word.clone() })
+                .map(|w| {
+                    if *capitalize {
+                        capitalized(&w.word)
+                    } else {
+                        w.word.clone()
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(separator);
             if *digits {
@@ -156,7 +217,11 @@ pub fn password(seed: &Key, i: &Inputs<'_>) -> Result<Zeroizing<String>> {
             let sets = i.recipe.sets();
             // Draw whole candidates from the stream until one has every chosen kind of character.
             loop {
-                let cand: String = (0..*length).map(|_| alphabet[src.below(u32::try_from(alphabet.len()).expect("small")) as usize]).collect();
+                let cand: String = (0..*length)
+                    .map(|_| {
+                        alphabet[src.below(u32::try_from(alphabet.len()).expect("small")) as usize]
+                    })
+                    .collect();
                 if sets.iter().all(|s| cand.chars().any(|c| s.contains(c))) {
                     break cand;
                 }
@@ -172,7 +237,9 @@ fn pick(set: &str, src: &mut impl Draw) -> char {
 
 fn capitalized(w: &str) -> String {
     let mut c = w.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -185,7 +252,17 @@ mod tests {
     }
 
     fn pw(site: &str, login: &str, counter: u32, recipe: &Recipe) -> String {
-        password(&seed(), &Inputs { site, login, counter, recipe }).unwrap().to_string()
+        password(
+            &seed(),
+            &Inputs {
+                site,
+                login,
+                counter,
+                recipe,
+            },
+        )
+        .unwrap()
+        .to_string()
     }
 
     #[test]
@@ -207,34 +284,108 @@ mod tests {
         assert_ne!(base, pw("gitlab.com", "ana", 0, &r));
         assert_ne!(base, pw("github.com", "bob", 0, &r));
         assert_ne!(base, pw("github.com", "ana", 1, &r));
-        assert_ne!(base, pw("github.com", "ana", 0, &Recipe::Words { count: 5, separator: ".".into(), capitalize: true, digits: true, symbol: false }));
-        assert_ne!(base, password(&Key([8; 32]), &Inputs { site: "github.com", login: "ana", counter: 0, recipe: &r }).unwrap().to_string());
+        assert_ne!(
+            base,
+            pw(
+                "github.com",
+                "ana",
+                0,
+                &Recipe::Words {
+                    count: 5,
+                    separator: ".".into(),
+                    capitalize: true,
+                    digits: true,
+                    symbol: false
+                }
+            )
+        );
+        assert_ne!(
+            base,
+            password(
+                &Key([8; 32]),
+                &Inputs {
+                    site: "github.com",
+                    login: "ana",
+                    counter: 0,
+                    recipe: &r
+                }
+            )
+            .unwrap()
+            .to_string()
+        );
     }
 
     #[test]
     fn site_is_required_and_recipes_checked() {
         let r = Recipe::default();
-        assert!(password(&seed(), &Inputs { site: "  ", login: "", counter: 0, recipe: &r }).is_err());
-        let bad = Recipe::Chars { length: 4, lower: true, upper: false, digits: false, symbols: false };
+        assert!(
+            password(
+                &seed(),
+                &Inputs {
+                    site: "  ",
+                    login: "",
+                    counter: 0,
+                    recipe: &r
+                }
+            )
+            .is_err()
+        );
+        let bad = Recipe::Chars {
+            length: 4,
+            lower: true,
+            upper: false,
+            digits: false,
+            symbols: false,
+        };
         assert!(bad.check().is_err());
-        let none = Recipe::Chars { length: 20, lower: false, upper: false, digits: false, symbols: false };
+        let none = Recipe::Chars {
+            length: 20,
+            lower: false,
+            upper: false,
+            digits: false,
+            symbols: false,
+        };
         assert!(none.check().is_err());
-        let sep = Recipe::Words { count: 5, separator: "ab".into(), capitalize: false, digits: false, symbol: false };
+        let sep = Recipe::Words {
+            count: 5,
+            separator: "ab".into(),
+            capitalize: false,
+            digits: false,
+            symbol: false,
+        };
         assert!(sep.check().is_err());
     }
 
     #[test]
     fn bits_are_right() {
-        let r = Recipe::Words { count: 6, separator: " ".into(), capitalize: false, digits: false, symbol: false };
+        let r = Recipe::Words {
+            count: 6,
+            separator: " ".into(),
+            capitalize: false,
+            digits: false,
+            symbol: false,
+        };
         assert!((r.bits() - 77.55).abs() < 0.01);
-        let c = Recipe::Chars { length: 20, lower: true, upper: true, digits: true, symbols: true };
+        let c = Recipe::Chars {
+            length: 20,
+            lower: true,
+            upper: true,
+            digits: true,
+            symbols: true,
+        };
         assert!(c.bits() > 120.0);
     }
 
     /// Characters: uniform over the alphabet (chi-square on 71 symbols over many passwords).
     #[test]
     fn chars_are_uniform() {
-        let r = Recipe::Chars { length: 64, lower: true, upper: true, digits: true, symbols: true };
+        let r = Recipe::Chars {
+            length: 64,
+            lower: true,
+            upper: true,
+            digits: true,
+            symbols: true,
+        };
         let alphabet = r.alphabet();
         let mut counts = std::collections::HashMap::new();
         for counter in 0..2000u32 {
@@ -245,7 +396,10 @@ mod tests {
         let n = 2000.0 * 64.0;
         let k = alphabet.len() as f64;
         let e = n / k;
-        let chi2: f64 = alphabet.iter().map(|c| (f64::from(*counts.get(c).unwrap_or(&0)) - e).powi(2) / e).sum();
+        let chi2: f64 = alphabet
+            .iter()
+            .map(|c| (f64::from(*counts.get(c).unwrap_or(&0)) - e).powi(2) / e)
+            .sum();
         // df = k-1 = 70, sd ≈ 11.8; allow 6 sd.
         assert!(chi2 < 70.0 + 6.0 * 11.9, "chi-square {chi2:.1}");
     }

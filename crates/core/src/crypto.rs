@@ -53,28 +53,50 @@ pub struct KdfParams {
 impl KdfParams {
     /// 64 MiB, 3 passes: about 0.3-0.6 s on a desktop CPU.
     pub fn new_default() -> Self {
-        KdfParams { m_kib: 64 * 1024, t: 3, p: 1, salt: random_bytes::<16>().to_vec() }
+        KdfParams {
+            m_kib: 64 * 1024,
+            t: 3,
+            p: 1,
+            salt: random_bytes::<16>().to_vec(),
+        }
     }
 
     /// Cheap parameters for tests only.
     pub fn new_fast_for_tests() -> Self {
-        KdfParams { m_kib: 64, t: 1, p: 1, salt: random_bytes::<16>().to_vec() }
+        KdfParams {
+            m_kib: 64,
+            t: 1,
+            p: 1,
+            salt: random_bytes::<16>().to_vec(),
+        }
     }
 
     /// The vault file is not trusted: refuse parameters that would exhaust memory or time (or are too
     /// weak) before Argon2 allocates anything. Tests may use 8 KiB; real vaults are created at 64 MiB.
     pub fn check(&self) -> Result<()> {
         const MAX_M_KIB: u32 = 2 * 1024 * 1024;
-        let ok = (8..=MAX_M_KIB).contains(&self.m_kib) && (1..=10).contains(&self.t) && (1..=8).contains(&self.p) && (16..=64).contains(&self.salt.len());
-        if ok { Ok(()) } else { Err(Error::Corrupt("key derivation settings out of the safe range".into())) }
+        let ok = (8..=MAX_M_KIB).contains(&self.m_kib)
+            && (1..=10).contains(&self.t)
+            && (1..=8).contains(&self.p)
+            && (16..=64).contains(&self.salt.len());
+        if ok {
+            Ok(())
+        } else {
+            Err(Error::Corrupt(
+                "key derivation settings out of the safe range".into(),
+            ))
+        }
     }
 
     pub fn derive(&self, secret: &[u8]) -> Result<Key> {
         self.check()?;
-        let params = Params::new(self.m_kib, self.t, self.p, Some(KEY_LEN)).map_err(|e| Error::Corrupt(format!("kdf params: {e}")))?;
+        let params = Params::new(self.m_kib, self.t, self.p, Some(KEY_LEN))
+            .map_err(|e| Error::Corrupt(format!("kdf params: {e}")))?;
         let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
         let mut out = Zeroizing::new([0u8; KEY_LEN]);
-        argon.hash_password_into(secret, &self.salt, out.as_mut()).map_err(|e| Error::Corrupt(format!("kdf: {e}")))?;
+        argon
+            .hash_password_into(secret, &self.salt, out.as_mut())
+            .map_err(|e| Error::Corrupt(format!("kdf: {e}")))?;
         Ok(Key(*out))
     }
 }
@@ -91,8 +113,19 @@ pub struct Sealed {
 pub fn seal(key: &Key, plaintext: &[u8], aad: &[u8]) -> Sealed {
     let cipher = XChaCha20Poly1305::new((&key.0).into());
     let nonce = random_bytes::<NONCE_LEN>();
-    let ct = cipher.encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad }).expect("encryption cannot fail for in-memory buffers");
-    Sealed { nonce: nonce.to_vec(), ct }
+    let ct = cipher
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .expect("encryption cannot fail for in-memory buffers");
+    Sealed {
+        nonce: nonce.to_vec(),
+        ct,
+    }
 }
 
 pub fn open(key: &Key, sealed: &Sealed, aad: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
@@ -100,7 +133,16 @@ pub fn open(key: &Key, sealed: &Sealed, aad: &[u8]) -> Result<Zeroizing<Vec<u8>>
         return Err(Error::Corrupt("bad nonce length".into()));
     }
     let cipher = XChaCha20Poly1305::new((&key.0).into());
-    cipher.decrypt(XNonce::from_slice(&sealed.nonce), Payload { msg: &sealed.ct, aad }).map(Zeroizing::new).map_err(|_| Error::BadKey)
+    cipher
+        .decrypt(
+            XNonce::from_slice(&sealed.nonce),
+            Payload {
+                msg: &sealed.ct,
+                aad,
+            },
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| Error::BadKey)
 }
 
 /// Constant-time equality for secrets and hashes.
@@ -125,17 +167,40 @@ mod tests {
 
     #[test]
     fn crafted_kdf_params_are_refused_not_run() {
-        let ok = KdfParams { m_kib: 64 * 1024, t: 3, p: 1, salt: vec![7; 16] };
+        let ok = KdfParams {
+            m_kib: 64 * 1024,
+            t: 3,
+            p: 1,
+            salt: vec![7; 16],
+        };
         assert!(ok.check().is_ok());
         for bad in [
-            KdfParams { m_kib: u32::MAX, ..ok.clone() },
-            KdfParams { m_kib: 4, ..ok.clone() },
+            KdfParams {
+                m_kib: u32::MAX,
+                ..ok.clone()
+            },
+            KdfParams {
+                m_kib: 4,
+                ..ok.clone()
+            },
             KdfParams { t: 0, ..ok.clone() },
-            KdfParams { t: 1000, ..ok.clone() },
-            KdfParams { p: 64, ..ok.clone() },
-            KdfParams { salt: vec![], ..ok.clone() },
+            KdfParams {
+                t: 1000,
+                ..ok.clone()
+            },
+            KdfParams {
+                p: 64,
+                ..ok.clone()
+            },
+            KdfParams {
+                salt: vec![],
+                ..ok.clone()
+            },
         ] {
-            assert!(matches!(bad.derive(b"x"), Err(Error::Corrupt(_))), "{bad:?}");
+            assert!(
+                matches!(bad.derive(b"x"), Err(Error::Corrupt(_))),
+                "{bad:?}"
+            );
         }
     }
 

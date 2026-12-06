@@ -52,15 +52,23 @@ impl From<&Entry> for EntrySummary {
 
 /// Lower-case words of a text, for prefix search.
 pub fn words(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
 }
 
 fn matches(e: &Entry, want: &[String]) -> bool {
-    let have: Vec<String> = [&e.title, &e.site, &e.login, &e.email, &e.url].into_iter().flat_map(|s| words(s)).chain(e.tags.iter().flat_map(|t| words(t))).collect();
-    want.iter().all(|w| have.iter().any(|h| h.starts_with(w.as_str())))
+    let have: Vec<String> = [&e.title, &e.site, &e.login, &e.email, &e.url]
+        .into_iter()
+        .flat_map(|s| words(s))
+        .chain(e.tags.iter().flat_map(|t| words(t)))
+        .collect();
+    want.iter()
+        .all(|w| have.iter().any(|h| h.contains(w.as_str())))
 }
 
-/// Entries that match every query word (as a prefix) and the tag, newest first. `scope` limits an agent.
+/// Entries where every query word appears inside a word of the entry and the tag, newest first. `scope` limits an agent.
 pub fn list(v: &Vault, query: &str, tag: Option<&str>, scope: Option<&Scope>) -> Vec<EntrySummary> {
     let want = words(query);
     v.read(|b| {
@@ -78,7 +86,8 @@ pub fn list(v: &Vault, query: &str, tag: Option<&str>, scope: Option<&Scope>) ->
 }
 
 pub fn get(v: &Vault, id: &str) -> Result<Entry> {
-    v.read(|b| b.entries.iter().find(|e| e.id == id).cloned()).ok_or_else(|| Error::NotFound(format!("no entry with id {id}")))
+    v.read(|b| b.entries.iter().find(|e| e.id == id).cloned())
+        .ok_or_else(|| Error::NotFound(format!("no entry with id {id}")))
 }
 
 /// Tags in use, with counts, by name.
@@ -95,10 +104,36 @@ pub fn tags(v: &Vault) -> Vec<(String, usize)> {
 /// The rebuilt password of an entry.
 pub fn password(v: &Vault, id: &str) -> Result<Zeroizing<String>> {
     let e = get(v, id)?;
-    v.read(|b| rebuild::password(&b.seed, &Inputs { site: &e.site, login: &e.login, counter: e.counter, recipe: &e.recipe }))
+    v.read(|b| {
+        rebuild::password(
+            &b.seed,
+            &Inputs {
+                site: &e.site,
+                login: &e.login,
+                counter: e.counter,
+                recipe: &e.recipe,
+            },
+        )
+    })
 }
 
 /// The password an entry would get with these inputs (the edit form shows it live).
-pub fn preview(v: &Vault, site: &str, login: &str, counter: u32, recipe: &Recipe) -> Result<Zeroizing<String>> {
-    v.read(|b| rebuild::password(&b.seed, &Inputs { site, login, counter, recipe }))
+pub fn preview(
+    v: &Vault,
+    site: &str,
+    login: &str,
+    counter: u32,
+    recipe: &Recipe,
+) -> Result<Zeroizing<String>> {
+    v.read(|b| {
+        rebuild::password(
+            &b.seed,
+            &Inputs {
+                site,
+                login,
+                counter,
+                recipe,
+            },
+        )
+    })
 }

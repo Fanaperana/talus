@@ -45,7 +45,14 @@ pub struct Entry {
 
 impl Entry {
     fn wipe(&mut self) {
-        for s in [&mut self.title, &mut self.site, &mut self.login, &mut self.email, &mut self.url, &mut self.notes] {
+        for s in [
+            &mut self.title,
+            &mut self.site,
+            &mut self.login,
+            &mut self.email,
+            &mut self.url,
+            &mut self.notes,
+        ] {
             s.zeroize();
         }
         for f in &mut self.fields {
@@ -74,11 +81,25 @@ pub struct Scope {
 
 impl Scope {
     pub fn allows(&self, e: &Entry) -> bool {
-        self.tags_any.is_empty() || e.tags.iter().any(|t| self.tags_any.iter().any(|s| s.eq_ignore_ascii_case(t)))
+        self.tags_any.is_empty()
+            || e.tags
+                .iter()
+                .any(|t| self.tags_any.iter().any(|s| s.eq_ignore_ascii_case(t)))
     }
 
     pub fn describe(&self) -> String {
-        let mut p = vec![if self.tags_any.is_empty() { "all entries".to_string() } else { format!("entries tagged {}", self.tags_any.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ")) }];
+        let mut p = vec![if self.tags_any.is_empty() {
+            "all entries".to_string()
+        } else {
+            format!(
+                "entries tagged {}",
+                self.tags_any
+                    .iter()
+                    .map(|t| format!("#{t}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        }];
         p.push("read details".into());
         if self.copy {
             p.push("copy passwords".into());
@@ -121,7 +142,15 @@ pub struct TokenInfo {
 
 impl From<&Token> for TokenInfo {
     fn from(t: &Token) -> Self {
-        TokenInfo { id: t.id.clone(), name: t.name.clone(), scope_text: t.scope.describe(), scope: t.scope.clone(), created_at: t.created_at.clone(), last_used: t.last_used.clone(), revoked: t.revoked }
+        TokenInfo {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            scope_text: t.scope.describe(),
+            scope: t.scope.clone(),
+            created_at: t.created_at.clone(),
+            last_used: t.last_used.clone(),
+            revoked: t.revoked,
+        }
     }
 }
 
@@ -164,20 +193,32 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_min: 5, clipboard_clear_s: 20, default_recipe: Recipe::default(), mcp_enabled: false, mcp_port: 47851 }
+        Settings {
+            auto_lock_min: 5,
+            clipboard_clear_s: 20,
+            default_recipe: Recipe::default(),
+            mcp_enabled: false,
+            mcp_port: 47851,
+        }
     }
 }
 
 impl Settings {
     pub fn check(&self) -> crate::Result<()> {
         if !(1..=240).contains(&self.auto_lock_min) {
-            return Err(crate::Error::Invalid("auto-lock is 1 to 240 minutes".into()));
+            return Err(crate::Error::Invalid(
+                "auto-lock is 1 to 240 minutes".into(),
+            ));
         }
         if !(5..=300).contains(&self.clipboard_clear_s) {
-            return Err(crate::Error::Invalid("clipboard clearing is 5 to 300 seconds".into()));
+            return Err(crate::Error::Invalid(
+                "clipboard clearing is 5 to 300 seconds".into(),
+            ));
         }
         if self.mcp_port < 1024 {
-            return Err(crate::Error::Invalid("the MCP port must be 1024 or higher".into()));
+            return Err(crate::Error::Invalid(
+                "the MCP port must be 1024 or higher".into(),
+            ));
         }
         self.default_recipe.check()
     }
@@ -217,7 +258,10 @@ mod key_hex {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Key, D::Error> {
         let s = Zeroizing::new(String::deserialize(d)?);
         let v = Zeroizing::new(hex::decode(s.as_str()).map_err(serde::de::Error::custom)?);
-        let arr: [u8; 32] = v.as_slice().try_into().map_err(|_| serde::de::Error::custom("seed length"))?;
+        let arr: [u8; 32] = v
+            .as_slice()
+            .try_into()
+            .map_err(|_| serde::de::Error::custom("seed length"))?;
         Ok(Key(arr))
     }
 }

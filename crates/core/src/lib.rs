@@ -17,5 +17,9 @@ pub use vault::Vault;
 
 /// The current time as RFC 3339 UTC, e.g. `2026-12-06T10:15:00Z`.
 pub fn now() -> String {
-    time::OffsetDateTime::now_utc().replace_nanosecond(0).expect("0 is valid").format(&time::format_description::well_known::Rfc3339).expect("formats")
+    time::OffsetDateTime::now_utc()
+        .replace_nanosecond(0)
+        .expect("0 is valid")
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("formats")
 }

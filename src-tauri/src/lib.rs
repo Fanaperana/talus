@@ -1,0 +1,392 @@
+//! Talus desktop shell: thin commands over `talus-core`, the clipboard, auto-lock and the MCP host.
+
+mod state;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use state::{Decision, McpStatus, Shared};
+use talus_core::change::{self, Change, EntryPatch, Outcome};
+use talus_core::crypto::KdfParams;
+use talus_core::diceware::{self, RolledWord};
+use talus_core::entries::{self, EntrySummary};
+use talus_core::model::{Actor, AuditEvent, Entry, Scope, Settings, TokenInfo};
+use talus_core::rebuild::Recipe;
+use talus_core::{Error, Vault, vault};
+use tauri::{Manager, State};
+
+type S<'a> = State<'a, Arc<Shared>>;
+type R<T> = Result<T, String>;
+
+fn msg(e: Error) -> String {
+    e.to_string()
+}
+
+/// Run blocking core work off the UI thread.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("internal error: {e}"))?
+}
+
+fn open(s: &Shared) -> R<Arc<Vault>> {
+    s.touch();
+    s.current().ok_or_else(|| msg(Error::Locked))
+}
+
+#[derive(Serialize)]
+struct Status {
+    exists: bool,
+    unlocked: bool,
+    dir: String,
+    vault_id: Option<String>,
+    created_at: Option<String>,
+}
+
+#[tauri::command]
+fn status(s: S<'_>) -> Status {
+    let v = s.current();
+    Status {
+        exists: vault::exists(&s.dir),
+        unlocked: v.is_some(),
+        dir: s.dir.display().to_string(),
+        vault_id: v.as_ref().map(|v| v.id()),
+        created_at: v.as_ref().map(|v| v.created_at()),
+    }
+}
+
+#[tauri::command]
+fn touch(s: S<'_>) {
+    s.touch();
+}
+
+#[derive(Serialize)]
+struct Rolled {
+    words: Vec<RolledWord>,
+    bits: f64,
+}
+
+#[tauri::command]
+fn dice_generate(words: usize) -> R<Rolled> {
+    Ok(Rolled {
+        words: diceware::generate(words).map_err(msg)?,
+        bits: diceware::bits(words),
+    })
+}
+
+#[tauri::command]
+fn dice_from_rolls(rolls: String) -> R<Rolled> {
+    let words = diceware::from_rolls(&rolls).map_err(msg)?;
+    let bits = diceware::bits(words.len());
+    Ok(Rolled { words, bits })
+}
+
+#[tauri::command]
+async fn create_vault(s: S<'_>, phrase: String) -> R<String> {
+    let sh = s.inner().clone();
+    let (v, kit) = blocking(move || {
+        Vault::create(&sh.dir, &phrase, &sh.store, KdfParams::new_default()).map_err(msg)
+    })
+    .await?;
+    *s.vault.write().expect("lock") = Some(Arc::new(v));
+    s.touch();
+    state::sync_mcp(s.inner());
+    Ok(kit)
+}
+
+#[tauri::command]
+async fn unlock(s: S<'_>, phrase: String, kit: Option<String>) -> R<()> {
+    let sh = s.inner().clone();
+    let v =
+        blocking(move || Vault::unlock(&sh.dir, &phrase, &sh.store, kit.as_deref()).map_err(msg))
+            .await?;
+    *s.vault.write().expect("lock") = Some(Arc::new(v));
+    s.touch();
+    state::sync_mcp(s.inner());
+    Ok(())
+}
+
+#[tauri::command]
+fn lock(s: S<'_>) {
+    s.lock("manual");
+}
+
+#[tauri::command]
+fn list_entries(s: S<'_>, query: String, tag: Option<String>) -> R<Vec<EntrySummary>> {
+    Ok(entries::list(&*open(&s)?, &query, tag.as_deref(), None))
+}
+
+#[tauri::command]
+fn get_entry(s: S<'_>, id: String) -> R<Entry> {
+    entries::get(&*open(&s)?, &id).map_err(msg)
+}
+
+#[tauri::command]
+fn list_tags(s: S<'_>) -> R<Vec<(String, usize)>> {
+    Ok(entries::tags(&*open(&s)?))
+}
+
+fn entry_of(o: Outcome) -> R<Entry> {
+    match o {
+        Outcome::Entry(e) => Ok(*e),
+        _ => Err("unexpected result".into()),
+    }
+}
+
+#[tauri::command]
+fn save_entry(s: S<'_>, id: Option<String>, patch: EntryPatch) -> R<Entry> {
+    let v = open(&s)?;
+    let c = match id {
+        Some(id) => Change::UpdateEntry { id, patch },
+        None => Change::AddEntry(patch),
+    };
+    entry_of(change::apply(&v, &Actor::User, None, c).map_err(msg)?)
+}
+
+#[tauri::command]
+fn delete_entry(s: S<'_>, id: String) -> R<()> {
+    change::apply(&*open(&s)?, &Actor::User, None, Change::DeleteEntry { id })
+        .map(|_| ())
+        .map_err(msg)
+}
+
+#[tauri::command]
+fn rotate_password(s: S<'_>, id: String) -> R<Entry> {
+    entry_of(
+        change::apply(
+            &*open(&s)?,
+            &Actor::User,
+            None,
+            Change::RotatePassword { id },
+        )
+        .map_err(msg)?,
+    )
+}
+
+/// Copy an entry's password. Returns the seconds until the clipboard is cleared.
+#[tauri::command]
+fn copy_password(s: S<'_>, id: String) -> R<u32> {
+    let v = open(&s)?;
+    let pw = entries::password(&v, &id).map_err(msg)?;
+    let secs = s.inner().copy_secret(&pw, s.clipboard_secs())?;
+    let _ = change::apply(&v, &Actor::User, None, Change::MarkUsed { id: id.clone() });
+    v.audit(&Actor::User, "entry.copy", Some(&id), None);
+    Ok(secs)
+}
+
+/// Copy a secret custom field (cleared like a password) or a plain value (not cleared).
+#[tauri::command]
+fn copy_field(s: S<'_>, id: String, name: String) -> R<Option<u32>> {
+    let v = open(&s)?;
+    let e = entries::get(&v, &id).map_err(msg)?;
+    let f = e
+        .fields
+        .iter()
+        .find(|f| f.name == name)
+        .ok_or_else(|| format!("no field {name}"))?;
+    if f.secret {
+        v.audit(&Actor::User, "field.copy", Some(&id), None);
+        return s
+            .inner()
+            .copy_secret(&f.value, s.clipboard_secs())
+            .map(Some);
+    }
+    s.copy_plain(&f.value).map(|()| None)
+}
+
+#[tauri::command]
+fn copy_text(s: S<'_>, text: String) -> R<()> {
+    s.touch();
+    s.copy_plain(&text)
+}
+
+/// Copy a secret that is not in the vault (a generated phrase): out of history, cleared later.
+#[tauri::command]
+fn copy_secret_text(s: S<'_>, text: String) -> R<u32> {
+    s.touch();
+    s.inner().copy_secret(&text, s.clipboard_secs())
+}
+
+#[tauri::command]
+fn reveal_password(s: S<'_>, id: String) -> R<String> {
+    let v = open(&s)?;
+    let pw = entries::password(&v, &id).map_err(msg)?;
+    v.audit(&Actor::User, "entry.reveal", Some(&id), None);
+    Ok(pw.to_string())
+}
+
+#[derive(Serialize)]
+struct Preview {
+    password: String,
+    bits: f64,
+}
+
+#[tauri::command]
+fn preview_password(
+    s: S<'_>,
+    site: String,
+    login: String,
+    counter: u32,
+    recipe: Recipe,
+) -> R<Preview> {
+    let v = open(&s)?;
+    let pw = entries::preview(&v, &site, &login, counter, &recipe).map_err(msg)?;
+    Ok(Preview {
+        password: pw.to_string(),
+        bits: recipe.bits(),
+    })
+}
+
+#[tauri::command]
+fn get_settings(s: S<'_>) -> R<Settings> {
+    Ok(open(&s)?.read(|b| b.settings.clone()))
+}
+
+#[tauri::command]
+fn set_settings(s: S<'_>, settings: Settings) -> R<()> {
+    change::apply(
+        &*open(&s)?,
+        &Actor::User,
+        None,
+        Change::SetSettings(settings),
+    )
+    .map_err(msg)?;
+    state::sync_mcp(s.inner());
+    Ok(())
+}
+
+#[tauri::command]
+fn list_tokens(s: S<'_>) -> R<Vec<TokenInfo>> {
+    Ok(open(&s)?.read(|b| b.tokens.iter().map(TokenInfo::from).collect()))
+}
+
+#[derive(Serialize)]
+struct NewToken {
+    info: TokenInfo,
+    secret: String,
+}
+
+#[tauri::command]
+fn create_token(s: S<'_>, name: String, scope: Scope) -> R<NewToken> {
+    match change::apply(
+        &*open(&s)?,
+        &Actor::User,
+        None,
+        Change::CreateToken { name, scope },
+    )
+    .map_err(msg)?
+    {
+        Outcome::Token { info, secret } => Ok(NewToken { info, secret }),
+        _ => Err("unexpected result".into()),
+    }
+}
+
+#[tauri::command]
+fn revoke_token(s: S<'_>, id: String) -> R<()> {
+    change::apply(&*open(&s)?, &Actor::User, None, Change::RevokeToken { id })
+        .map(|_| ())
+        .map_err(msg)
+}
+
+#[tauri::command]
+fn audit_log(s: S<'_>, limit: usize) -> R<Vec<AuditEvent>> {
+    Ok(open(&s)?.read(|b| b.audit.iter().rev().take(limit).cloned().collect()))
+}
+
+#[tauri::command]
+fn mcp_status(s: S<'_>) -> McpStatus {
+    s.mcp.lock().expect("lock").1.clone()
+}
+
+#[tauri::command]
+async fn change_phrase(s: S<'_>, current: String, new: String) -> R<()> {
+    let v = open(&s)?;
+    let sh = s.inner().clone();
+    blocking(move || v.change_phrase(&current, &new, &sh.store).map_err(msg)).await
+}
+
+#[tauri::command]
+async fn show_kit(s: S<'_>, phrase: String) -> R<String> {
+    let v = open(&s)?;
+    let sh = s.inner().clone();
+    blocking(move || v.recovery_kit(&phrase, &sh.store).map_err(msg)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Answer {
+    Deny,
+    Once,
+    TenMinutes,
+}
+
+#[tauri::command]
+fn answer_approval(s: S<'_>, id: String, answer: Answer) -> bool {
+    s.touch();
+    s.answer(
+        &id,
+        match answer {
+            Answer::Deny => Decision::Deny,
+            Answer::Once => Decision::Once,
+            Answer::TenMinutes => Decision::TenMinutes,
+        },
+    )
+}
+
+/// The vault folder: `TALUS_DIR` if set (tests, portable use), else the app data folder.
+fn vault_dir(app: &tauri::App) -> PathBuf {
+    std::env::var_os("TALUS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app.path().app_data_dir().expect("an app data folder"))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(all(debug_assertions, feature = "mcp-bridge"))]
+    let builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(
+        tauri_plugin_mcp_bridge::Config::localhost_only(),
+    ));
+    builder
+        .setup(|app| {
+            let shared = Shared::new(vault_dir(app));
+            let _ = shared.app.set(app.handle().clone());
+            state::start_auto_lock(shared.clone());
+            app.manage(shared);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            status,
+            touch,
+            dice_generate,
+            dice_from_rolls,
+            create_vault,
+            unlock,
+            lock,
+            list_entries,
+            get_entry,
+            list_tags,
+            save_entry,
+            delete_entry,
+            rotate_password,
+            copy_password,
+            copy_field,
+            copy_text,
+            copy_secret_text,
+            reveal_password,
+            preview_password,
+            get_settings,
+            set_settings,
+            list_tokens,
+            create_token,
+            revoke_token,
+            audit_log,
+            mcp_status,
+            change_phrase,
+            show_kit,
+            answer_approval,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Talus");
+}

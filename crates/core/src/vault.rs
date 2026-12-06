@@ -38,7 +38,9 @@ pub struct Vault {
 
 impl std::fmt::Debug for Vault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Vault").field("path", &self.path).finish_non_exhaustive()
+        f.debug_struct("Vault")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
     }
 }
 
@@ -46,7 +48,9 @@ impl std::fmt::Debug for Vault {
 pub fn check_phrase(phrase: &str) -> Result<()> {
     let n = normalize_phrase(phrase);
     if n.split(' ').count() < 4 && n.chars().count() < 16 {
-        return Err(Error::Invalid("the phrase needs at least 4 words (6 recommended)".into()));
+        return Err(Error::Invalid(
+            "the phrase needs at least 4 words (6 recommended)".into(),
+        ));
     }
     Ok(())
 }
@@ -69,10 +73,15 @@ fn body_aad(id: &str) -> Vec<u8> {
 }
 
 fn read_file(path: &Path) -> Result<VaultFile> {
-    let text = std::fs::read_to_string(path).map_err(|_| Error::NotFound("no vault here".into()))?;
-    let f: VaultFile = serde_json::from_str(&text).map_err(|e| Error::Corrupt(format!("cannot read the vault file: {e}")))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|_| Error::NotFound("no vault here".into()))?;
+    let f: VaultFile = serde_json::from_str(&text)
+        .map_err(|e| Error::Corrupt(format!("cannot read the vault file: {e}")))?;
     if f.format != FORMAT {
-        return Err(Error::Corrupt(format!("vault format {} is not supported by this version", f.format)));
+        return Err(Error::Corrupt(format!(
+            "vault format {} is not supported by this version",
+            f.format
+        )));
     }
     Ok(f)
 }
@@ -91,7 +100,12 @@ pub fn exists(dir: &Path) -> bool {
 
 impl Vault {
     /// A new vault in `dir`. Returns the vault and the recovery kit to show once.
-    pub fn create(dir: &Path, phrase: &str, store: &dyn DeviceStore, kdf: KdfParams) -> Result<(Vault, String)> {
+    pub fn create(
+        dir: &Path,
+        phrase: &str,
+        store: &dyn DeviceStore,
+        kdf: KdfParams,
+    ) -> Result<(Vault, String)> {
         check_phrase(phrase)?;
         let path = dir.join(FILE_NAME);
         if path.exists() {
@@ -102,11 +116,32 @@ impl Vault {
         let device: Zeroizing<[u8; DEVICE_KEY_LEN]> = Zeroizing::new(crypto::random_bytes());
         let dek = Key::random();
         let wrapped = crypto::seal(&kek(&kdf, phrase, &device)?, &dek.0, &dek_aad(&id));
-        let body = Body { seed: Key::random(), entries: Vec::new(), tokens: Vec::new(), audit: Vec::new(), settings: Settings::default() };
-        let file = VaultFile { format: FORMAT, id: id.clone(), created_at: crate::now(), kdf, wrapped, body: Sealed { nonce: vec![], ct: vec![] } };
+        let body = Body {
+            seed: Key::random(),
+            entries: Vec::new(),
+            tokens: Vec::new(),
+            audit: Vec::new(),
+            settings: Settings::default(),
+        };
+        let file = VaultFile {
+            format: FORMAT,
+            id: id.clone(),
+            created_at: crate::now(),
+            kdf,
+            wrapped,
+            body: Sealed {
+                nonce: vec![],
+                ct: vec![],
+            },
+        };
         // The device key goes to the store first: a vault on disk without its key would be lost.
         store.put(&id, &device)?;
-        let v = Vault { path, file: Mutex::new(file), dek, body: Mutex::new(body) };
+        let v = Vault {
+            path,
+            file: Mutex::new(file),
+            dek,
+            body: Mutex::new(body),
+        };
         if let Err(e) = v.save() {
             let _ = store.delete(&id);
             return Err(e);
@@ -117,23 +152,54 @@ impl Vault {
 
     /// Open with the phrase and the device key from the store, or from a typed recovery kit (which is
     /// then saved to the store for next time).
-    pub fn unlock(dir: &Path, phrase: &str, store: &dyn DeviceStore, kit: Option<&str>) -> Result<Vault> {
+    pub fn unlock(
+        dir: &Path,
+        phrase: &str,
+        store: &dyn DeviceStore,
+        kit: Option<&str>,
+    ) -> Result<Vault> {
         let path = dir.join(FILE_NAME);
         let file = read_file(&path)?;
-        let typed = kit.filter(|k| !k.trim().is_empty()).map(device::decode).transpose()?;
+        let typed = kit
+            .filter(|k| !k.trim().is_empty())
+            .map(device::decode)
+            .transpose()?;
         let device = match &typed {
             Some(k) => k.clone(),
             None => store.get(&file.id)?.ok_or(Error::NoDeviceKey)?,
         };
-        let raw = crypto::open(&kek(&file.kdf, phrase, &device)?, &file.wrapped, &dek_aad(&file.id))?;
-        let dek = Key(raw.as_slice().try_into().map_err(|_| Error::Corrupt("data key length".into()))?);
-        let plain = crypto::open(&dek, &file.body, &body_aad(&file.id)).map_err(|_| Error::Corrupt("the vault body failed its integrity check".into()))?;
-        let body: Body = serde_json::from_slice(&plain).map_err(|e| Error::Corrupt(format!("vault body: {e}")))?;
+        let raw = crypto::open(
+            &kek(&file.kdf, phrase, &device)?,
+            &file.wrapped,
+            &dek_aad(&file.id),
+        )?;
+        let dek = Key(raw
+            .as_slice()
+            .try_into()
+            .map_err(|_| Error::Corrupt("data key length".into()))?);
+        let plain = crypto::open(&dek, &file.body, &body_aad(&file.id))
+            .map_err(|_| Error::Corrupt("the vault body failed its integrity check".into()))?;
+        let body: Body = serde_json::from_slice(&plain)
+            .map_err(|e| Error::Corrupt(format!("vault body: {e}")))?;
         if typed.is_some() {
             store.put(&file.id, &device)?;
         }
-        let v = Vault { path, file: Mutex::new(file), dek, body: Mutex::new(body) };
-        v.audit(&Actor::User, if typed.is_some() { "vault.unlock_with_kit" } else { "vault.unlock" }, None, None);
+        let v = Vault {
+            path,
+            file: Mutex::new(file),
+            dek,
+            body: Mutex::new(body),
+        };
+        v.audit(
+            &Actor::User,
+            if typed.is_some() {
+                "vault.unlock_with_kit"
+            } else {
+                "vault.unlock"
+            },
+            None,
+            None,
+        );
         Ok(v)
     }
 
@@ -172,7 +238,8 @@ impl Vault {
         let out = f(&mut body);
         let out = out.and_then(|v| self.save_locked(&body).map(|()| v));
         if out.is_err() {
-            *body = serde_json::from_slice(&before).map_err(|e| Error::Corrupt(format!("rollback: {e}")))?;
+            *body = serde_json::from_slice(&before)
+                .map_err(|e| Error::Corrupt(format!("rollback: {e}")))?;
         }
         out
     }
@@ -180,7 +247,13 @@ impl Vault {
     /// Append to the audit log and save. Best effort: a failed audit write never hides the result.
     pub fn audit(&self, actor: &Actor, action: &str, target: Option<&str>, error: Option<&str>) {
         let mut body = self.body.lock().expect("lock");
-        body.audit.push(AuditEvent { at: crate::now(), actor: actor.label(), action: action.into(), target: target.map(Into::into), error: error.map(Into::into) });
+        body.audit.push(AuditEvent {
+            at: crate::now(),
+            actor: actor.label(),
+            action: action.into(),
+            target: target.map(Into::into),
+            error: error.map(Into::into),
+        });
         let over = body.audit.len().saturating_sub(AUDIT_MAX);
         body.audit.drain(..over);
         let _ = self.save_locked(&body);
@@ -190,7 +263,12 @@ impl Vault {
     pub fn verify_phrase(&self, phrase: &str, store: &dyn DeviceStore) -> Result<()> {
         let file = self.file.lock().expect("lock").clone();
         let device = store.get(&file.id)?.ok_or(Error::NoDeviceKey)?;
-        crypto::open(&kek(&file.kdf, phrase, &device)?, &file.wrapped, &dek_aad(&file.id)).map(|_| ())
+        crypto::open(
+            &kek(&file.kdf, phrase, &device)?,
+            &file.wrapped,
+            &dek_aad(&file.id),
+        )
+        .map(|_| ())
     }
 
     /// New phrase, same data key, same device key, same passwords.
@@ -227,7 +305,11 @@ impl Vault {
 impl KdfParams {
     /// Fresh salt with the same cost as `like` when it is a test-sized setting, else the default.
     fn new_default_or_test(like: &KdfParams) -> KdfParams {
-        if like.m_kib < 8 * 1024 { KdfParams::new_fast_for_tests() } else { KdfParams::new_default() }
+        if like.m_kib < 8 * 1024 {
+            KdfParams::new_fast_for_tests()
+        } else {
+            KdfParams::new_default()
+        }
     }
 }
 
@@ -235,7 +317,13 @@ impl KdfParams {
 pub(crate) fn test_vault() -> (tempfile::TempDir, Vault, crate::device::MemoryStore) {
     let d = tempfile::tempdir().unwrap();
     let store = crate::device::MemoryStore::default();
-    let (v, _) = Vault::create(d.path(), "abacus zoom ladder pillow", &store, KdfParams::new_fast_for_tests()).unwrap();
+    let (v, _) = Vault::create(
+        d.path(),
+        "abacus zoom ladder pillow",
+        &store,
+        KdfParams::new_fast_for_tests(),
+    )
+    .unwrap();
     (d, v, store)
 }
 
@@ -254,31 +342,47 @@ mod tests {
         // Right phrase, typed differently.
         assert!(Vault::unlock(d.path(), "  ABACUS zoom  ladder pillow ", &store, None).is_ok());
         // Wrong phrase.
-        assert!(matches!(Vault::unlock(d.path(), "abacus zoom ladder pillows", &store, None), Err(Error::BadKey)));
+        assert!(matches!(
+            Vault::unlock(d.path(), "abacus zoom ladder pillows", &store, None),
+            Err(Error::BadKey)
+        ));
         // Right phrase, but this device has no key.
         let empty = MemoryStore::default();
-        assert!(matches!(Vault::unlock(d.path(), PHRASE, &empty, None), Err(Error::NoDeviceKey)));
+        assert!(matches!(
+            Vault::unlock(d.path(), PHRASE, &empty, None),
+            Err(Error::NoDeviceKey)
+        ));
         // Right phrase, a different device key.
         empty.put(&id, &[7; 20]).unwrap();
-        assert!(matches!(Vault::unlock(d.path(), PHRASE, &empty, None), Err(Error::BadKey)));
+        assert!(matches!(
+            Vault::unlock(d.path(), PHRASE, &empty, None),
+            Err(Error::BadKey)
+        ));
     }
 
     #[test]
     fn recovery_kit_moves_the_vault_to_a_new_device() {
         let d = tempfile::tempdir().unwrap();
         let store = MemoryStore::default();
-        let (v, kit) = Vault::create(d.path(), PHRASE, &store, KdfParams::new_fast_for_tests()).unwrap();
+        let (v, kit) =
+            Vault::create(d.path(), PHRASE, &store, KdfParams::new_fast_for_tests()).unwrap();
         let id = v.id();
         drop(v);
         let fresh = MemoryStore::default();
         let v = Vault::unlock(d.path(), PHRASE, &fresh, Some(&kit.to_lowercase())).unwrap();
         drop(v);
-        assert!(fresh.get(&id).unwrap().is_some(), "the typed kit is remembered");
+        assert!(
+            fresh.get(&id).unwrap().is_some(),
+            "the typed kit is remembered"
+        );
         assert!(Vault::unlock(d.path(), PHRASE, &fresh, None).is_ok());
         // A typo in the kit is caught before key derivation.
         let mut bad = kit.clone();
         bad.replace_range(0..1, if kit.starts_with('A') { "B" } else { "A" });
-        assert!(matches!(Vault::unlock(d.path(), PHRASE, &MemoryStore::default(), Some(&bad)), Err(Error::Invalid(_))));
+        assert!(matches!(
+            Vault::unlock(d.path(), PHRASE, &MemoryStore::default(), Some(&bad)),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]
@@ -290,24 +394,39 @@ mod tests {
         let mut f: serde_json::Value = serde_json::from_str(&original).unwrap();
         // Flip one byte of the body.
         let ct = f["body"]["ct"].as_str().unwrap().to_string();
-        let flipped = format!("{}{}", if ct.starts_with('0') { "1" } else { "0" }, &ct[1..]);
+        let flipped = format!(
+            "{}{}",
+            if ct.starts_with('0') { "1" } else { "0" },
+            &ct[1..]
+        );
         f["body"]["ct"] = serde_json::json!(flipped);
         std::fs::write(&path, serde_json::to_vec(&f).unwrap()).unwrap();
-        assert!(matches!(Vault::unlock(d.path(), PHRASE, &store, None), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            Vault::unlock(d.path(), PHRASE, &store, None),
+            Err(Error::Corrupt(_))
+        ));
         // Swap the id (the AAD): the data key no longer opens.
         let mut f: serde_json::Value = serde_json::from_str(&original).unwrap();
         let id = f["id"].as_str().unwrap().to_string();
-        store.put("other-id", &store.get(&id).unwrap().unwrap()).unwrap();
+        store
+            .put("other-id", &store.get(&id).unwrap().unwrap())
+            .unwrap();
         f["id"] = serde_json::json!("other-id");
         std::fs::write(&path, serde_json::to_vec(&f).unwrap()).unwrap();
         assert!(Vault::unlock(d.path(), PHRASE, &store, None).is_err());
         // Garbage and a future format.
         std::fs::write(&path, b"not json").unwrap();
-        assert!(matches!(Vault::unlock(d.path(), PHRASE, &store, None), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            Vault::unlock(d.path(), PHRASE, &store, None),
+            Err(Error::Corrupt(_))
+        ));
         let mut f: serde_json::Value = serde_json::from_str(&original).unwrap();
         f["format"] = serde_json::json!(99);
         std::fs::write(&path, serde_json::to_vec(&f).unwrap()).unwrap();
-        assert!(matches!(Vault::unlock(d.path(), PHRASE, &store, None), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            Vault::unlock(d.path(), PHRASE, &store, None),
+            Err(Error::Corrupt(_))
+        ));
     }
 
     #[test]
@@ -324,20 +443,40 @@ mod tests {
     fn change_phrase_keeps_everything() {
         let (d, v, store) = test_vault();
         let seed = v.read(|b| b.seed.0);
-        assert!(v.change_phrase("wrong phrase here now", "new phrase with five words", &store).is_err());
+        assert!(
+            v.change_phrase(
+                "wrong phrase here now",
+                "new phrase with five words",
+                &store
+            )
+            .is_err()
+        );
         assert!(v.change_phrase(PHRASE, "two", &store).is_err());
-        v.change_phrase(PHRASE, "new phrase with five words", &store).unwrap();
+        v.change_phrase(PHRASE, "new phrase with five words", &store)
+            .unwrap();
         drop(v);
         assert!(Vault::unlock(d.path(), PHRASE, &store, None).is_err());
         let v = Vault::unlock(d.path(), "new phrase with five words", &store, None).unwrap();
-        assert_eq!(v.read(|b| b.seed.0), seed, "passwords do not change with the phrase");
+        assert_eq!(
+            v.read(|b| b.seed.0),
+            seed,
+            "passwords do not change with the phrase"
+        );
     }
 
     #[test]
     fn create_refuses_weak_phrase_and_existing_vault() {
         let d = tempfile::tempdir().unwrap();
         let store = MemoryStore::default();
-        assert!(Vault::create(d.path(), "too short", &store, KdfParams::new_fast_for_tests()).is_err());
+        assert!(
+            Vault::create(
+                d.path(),
+                "too short",
+                &store,
+                KdfParams::new_fast_for_tests()
+            )
+            .is_err()
+        );
         Vault::create(d.path(), PHRASE, &store, KdfParams::new_fast_for_tests()).unwrap();
         assert!(Vault::create(d.path(), PHRASE, &store, KdfParams::new_fast_for_tests()).is_err());
     }
@@ -351,6 +490,9 @@ mod tests {
             Err(Error::Invalid("no".into()))
         });
         assert!(r.is_err());
-        assert_eq!(v.read(|b| (b.settings.auto_lock_min, b.audit.len())), (5, n));
+        assert_eq!(
+            v.read(|b| (b.settings.auto_lock_min, b.audit.len())),
+            (5, n)
+        );
     }
 }

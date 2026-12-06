@@ -1,0 +1,191 @@
+# Talus user manual
+
+Talus keeps your logins in a local, encrypted vault. It does not store your passwords: it rebuilds each one from a
+secret seed whenever you copy it. This manual walks through every screen.
+
+- [1. Create your vault](#1-create-your-vault)
+- [2. Unlock](#2-unlock)
+- [3. Entries](#3-entries)
+- [4. Add or edit an entry](#4-add-or-edit-an-entry)
+- [5. Generator](#5-generator)
+- [6. Agents (MCP)](#6-agents-mcp)
+- [7. Approving an agent](#7-approving-an-agent)
+- [8. Activity](#8-activity)
+- [9. Settings](#9-settings)
+- [10. Move to a new computer](#10-move-to-a-new-computer)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Questions](#questions)
+
+## 1. Create your vault
+
+The first time you open Talus, it asks you to roll your phrase.
+
+![Roll your phrase: six words in a grid, each with the five dice that pick it](screenshots/create.png)
+
+1. **Roll for me** draws the words from your computer's secure random source. Press **Roll again** until you like
+   them, or choose 7 to 10 words for more strength.
+2. **I have real dice** lets you roll physical dice instead. Roll five dice per word, read them left to right and type
+   the faces, for example `16655 25136 …`. The words appear in the grid as you type. Nothing you type leaves the
+   computer.
+3. Each card shows its number, its five dice, the word and the roll. The pill under the grid shows the strength: 6 words
+   give 77.5 bits.
+4. Write the words down on paper, then press **I wrote it down**.
+5. Type the phrase once to prove you have it. Case and extra spaces do not matter.
+6. Press **Create vault**. Talus derives the keys (about a second) and shows your **recovery kit**.
+
+### The recovery kit
+
+The kit is your **device key**: 9 groups of four characters, like `Y8BS-BECJ-…-79KQ`. Talus saves it in the Windows
+Credential Manager, so you never type it on this computer. Write it down next to your phrase and keep both offline.
+You need the kit:
+
+- on a new computer, or
+- if the Windows credential store is wiped (new Windows profile, reinstall).
+
+Type the last group to confirm and press **Open my vault**. You can show the kit again later in **Settings**.
+
+## 2. Unlock
+
+![Unlock screen with the phrase field](screenshots/unlock.png)
+
+Type your phrase and press **Unlock**. Two keys open the vault: the phrase you type and the device key stored on this
+computer. A wrong phrase shows "wrong phrase or device key". If this computer has no device key for the vault, Talus
+asks for your recovery kit.
+
+Talus locks itself after 5 idle minutes (change it in Settings), and when you press **Lock** or `Ctrl+L`.
+
+## 3. Entries
+
+![Entries list with the Nordbank entry open in the side preview](screenshots/entries-light.png)
+
+The list shows every entry with its password strength, tags and when you last used it. Type in **Filter…** to search:
+each word may match inside a title, site, login, email or tag ("bank" finds Nordbank). Click a tag in the sidebar to
+see only those entries.
+
+Click an entry to open the side preview:
+
+- **Copy** puts the password on the clipboard. It is kept out of clipboard history and cleared after 20 s if it is
+  still there.
+- The **eye** shows the password for 30 s.
+- **Strength** shows the bits, **Version** counts password changes, **Changed** says when.
+- The copy icons next to **Login** and **Email** copy those values (these are not cleared: they are not secret).
+- **Custom fields** marked secret are hidden behind dots; the eye shows them and copying clears them like passwords.
+- In the toolbar: **Edit**, **New password…** (rotate) and **Delete…**.
+
+### Rotating a password
+
+**New password…** bumps the entry's version, which gives a completely new password from the same recipe. Copy it and
+change the password on the site straight away: the old one is no longer rebuilt.
+
+## 4. Add or edit an entry
+
+![Edit dialog with site, login, recipe, live password preview and custom fields](screenshots/entry-form.png)
+
+- **Site** and **Login** build the password, with the **recipe**. Change any of them and the password changes; the
+  dialog warns you when it will.
+- **Title**, **Email**, **URL**, **Tags**, **Notes** and **Custom fields** are details only: change them freely.
+- If you paste a URL first, Talus fills the site from it.
+- **Password recipe**:
+  - **Diceware words** (default): 3 to 12 words, a separator, capitals, two digits and a symbol. Good for most sites.
+  - **Characters**: 8 to 128 characters from lower case, upper case, digits and symbols, with at least one of each kind
+    you pick. Use it for sites with strict rules.
+- The grey line under the recipe is the live password, with its strength.
+- **Custom fields** hold anything else: recovery codes, PINs, account numbers. Turn on **Secret** to hide a field from
+  lists and from agents.
+
+## 5. Generator
+
+![Generator with eight words from real dice and the guess-time estimate](screenshots/generator.png)
+
+Make a diceware phrase for anything (a Wi-Fi password, a disk encryption phrase) without saving it.
+
+- **Roll for me** or **Real dice**, as when you created the vault. The grid keeps even rows: 6 words in 3 × 2,
+  8 in 4 × 2, 9 in 3 × 3, 10 in 5 × 2.
+- Choose a **separator** and **Capitalize** for sites that need them. They add almost no strength, because an attacker
+  assumes them.
+- **How strong** shows the words, the entropy and how long an offline attacker trying 10¹² guesses a second would
+  need on average.
+- **Copy phrase** copies it out of clipboard history and clears it later.
+
+## 6. Agents (MCP)
+
+![Agents page: MCP server running, two tokens with their scopes](screenshots/agents.png)
+
+Talus can serve AI agents such as Claude Code through the Model Context Protocol, on your computer only.
+
+1. Turn on **MCP server**. It listens on `http://127.0.0.1:47851/mcp` (change the port in Settings).
+2. Press **New token**, give it a name and choose what it may do:
+   - **Always:** search entries, read site, login, email, URL, notes, tags and non-secret fields, generate passphrases.
+   - **Copy passwords:** put a password on *your* clipboard. The agent only learns "copied".
+   - **Reveal with approval:** ask to see a password or secret field. You approve each time.
+   - **Edit entries:** add, edit and rotate entries. Never settings or tokens.
+   - **Limit to tags:** entries without these tags do not exist for the agent.
+3. The token is shown once, inside a ready command:
+
+   ```bash
+   claude mcp add --transport http talus http://127.0.0.1:47851/mcp --header "Authorization: Bearer tls_..."
+   ```
+
+4. **Revoke** a token at any time. A locked vault answers every agent like a bad token.
+
+## 7. Approving an agent
+
+![Approval dialog: Claude Code asks for the Card PIN of Nordbank](screenshots/approval.png)
+
+When an agent with reveal access asks for a secret, Talus comes to the front and shows who asks for what.
+
+- **Deny** (the default, also when you close the dialog or wait 60 s): the agent gets "the user did not approve".
+- **Allow once:** the agent gets this one value as text.
+- **Allow 10 min:** the same token's reveals are approved for 10 minutes, until you lock.
+
+A revealed value goes into the agent's context and may end up in its logs. Prefer **copy** when you can.
+
+## 8. Activity
+
+![Activity log: unlocks, edits, copies and agent calls](screenshots/activity.png)
+
+Every unlock, change, copy, reveal and agent call is listed with who did it and when. Agent lines have a purple robot
+icon. Failed or denied requests show the reason in red. The log never holds a password, a phrase or a secret value.
+
+## 9. Settings
+
+![Settings: auto-lock, clipboard, MCP port, default recipe, keys](screenshots/settings.png)
+
+- **Lock after idle:** 1 to 240 minutes. Agent calls do not keep the vault open.
+- **Clear copied secrets after:** 5 to 300 seconds.
+- **MCP port:** change it if another app uses 47851.
+- **New entries:** the recipe new entries start with.
+- **Change phrase:** type the current phrase and a new one (6 words or more). Your passwords do not change.
+- **Recovery kit:** type your phrase to see the device key again.
+- **Lock now.**
+
+## 10. Move to a new computer
+
+1. Copy `vault.talus` from `%APPDATA%\io.sparsecore.talus\` on the old computer to the same folder on the new one.
+2. Install and open Talus. Type your phrase and press **Unlock**.
+3. Talus says this device has no key. Type the **recovery kit** in the **Device key** field and unlock again.
+4. The key is now saved on the new computer; next time the phrase is enough.
+
+## Keyboard shortcuts
+
+| Keys | Does |
+| --- | --- |
+| `Ctrl+K` | Command palette: jump to any page, tag or action |
+| `Ctrl+L` | Lock now |
+| `J` / `K` | Next / previous entry |
+| `/` | Filter |
+| `Esc` | Close the preview or a dialog |
+
+## Questions
+
+**Why can't I import my old passwords?** Talus passwords are computed, so it cannot reproduce a password it did not
+make. Rotate each login to a Talus password as you go, or keep an old one in a secret custom field meanwhile.
+
+**What if someone copies my vault file?** They also need your device key (160 random bits) and your phrase. Without
+both, the file is noise.
+
+**What if I forget the phrase?** Nobody can open the vault, including us. There is no back door.
+
+**Are the dice in "Roll for me" real dice?** They come from the operating system's secure random source, the same one
+that makes the encryption keys. The dice faces shown are the base-6 digits of each word's position in the EFF list,
+so you can check any word against the printed list.

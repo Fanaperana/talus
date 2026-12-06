@@ -1,0 +1,15 @@
+[package]
+name = "talus-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.8"
+serde_json = "1"
+talus-core = { path = "../core" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

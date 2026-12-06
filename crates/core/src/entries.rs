@@ -1,0 +1,104 @@
+//! Reads: plain functions over an unlocked vault.
+
+use serde::Serialize;
+use zeroize::Zeroizing;
+
+use crate::model::{Entry, Scope};
+use crate::rebuild::{self, Inputs, Recipe};
+use crate::vault::Vault;
+use crate::{Error, Result};
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EntrySummary {
+    pub id: String,
+    pub title: String,
+    pub site: String,
+    pub login: String,
+    pub email: String,
+    pub url: String,
+    pub tags: Vec<String>,
+    pub recipe_kind: &'static str,
+    pub bits: f64,
+    pub counter: u32,
+    pub field_count: usize,
+    pub updated_at: String,
+    pub password_changed_at: String,
+    pub last_used: Option<String>,
+}
+
+impl From<&Entry> for EntrySummary {
+    fn from(e: &Entry) -> Self {
+        EntrySummary {
+            id: e.id.clone(),
+            title: e.title.clone(),
+            site: e.site.clone(),
+            login: e.login.clone(),
+            email: e.email.clone(),
+            url: e.url.clone(),
+            tags: e.tags.clone(),
+            recipe_kind: match e.recipe {
+                Recipe::Words { .. } => "words",
+                Recipe::Chars { .. } => "chars",
+            },
+            bits: e.recipe.bits(),
+            counter: e.counter,
+            field_count: e.fields.len(),
+            updated_at: e.updated_at.clone(),
+            password_changed_at: e.password_changed_at.clone(),
+            last_used: e.last_used.clone(),
+        }
+    }
+}
+
+/// Lower-case words of a text, for prefix search.
+pub fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+}
+
+fn matches(e: &Entry, want: &[String]) -> bool {
+    let have: Vec<String> = [&e.title, &e.site, &e.login, &e.email, &e.url].into_iter().flat_map(|s| words(s)).chain(e.tags.iter().flat_map(|t| words(t))).collect();
+    want.iter().all(|w| have.iter().any(|h| h.starts_with(w.as_str())))
+}
+
+/// Entries that match every query word (as a prefix) and the tag, newest first. `scope` limits an agent.
+pub fn list(v: &Vault, query: &str, tag: Option<&str>, scope: Option<&Scope>) -> Vec<EntrySummary> {
+    let want = words(query);
+    v.read(|b| {
+        let mut out: Vec<EntrySummary> = b
+            .entries
+            .iter()
+            .filter(|e| scope.is_none_or(|s| s.allows(e)))
+            .filter(|e| tag.is_none_or(|t| e.tags.iter().any(|x| x.eq_ignore_ascii_case(t))))
+            .filter(|e| matches(e, &want))
+            .map(EntrySummary::from)
+            .collect();
+        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        out
+    })
+}
+
+pub fn get(v: &Vault, id: &str) -> Result<Entry> {
+    v.read(|b| b.entries.iter().find(|e| e.id == id).cloned()).ok_or_else(|| Error::NotFound(format!("no entry with id {id}")))
+}
+
+/// Tags in use, with counts, by name.
+pub fn tags(v: &Vault) -> Vec<(String, usize)> {
+    v.read(|b| {
+        let mut m = std::collections::BTreeMap::<String, usize>::new();
+        for t in b.entries.iter().flat_map(|e| e.tags.iter()) {
+            *m.entry(t.clone()).or_default() += 1;
+        }
+        m.into_iter().collect()
+    })
+}
+
+/// The rebuilt password of an entry.
+pub fn password(v: &Vault, id: &str) -> Result<Zeroizing<String>> {
+    let e = get(v, id)?;
+    v.read(|b| rebuild::password(&b.seed, &Inputs { site: &e.site, login: &e.login, counter: e.counter, recipe: &e.recipe }))
+}
+
+/// The password an entry would get with these inputs (the edit form shows it live).
+pub fn preview(v: &Vault, site: &str, login: &str, counter: u32, recipe: &Recipe) -> Result<Zeroizing<String>> {
+    v.read(|b| rebuild::password(&b.seed, &Inputs { site, login, counter, recipe }))
+}

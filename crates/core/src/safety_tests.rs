@@ -309,3 +309,86 @@ fn expired_tokens_stop_working() {
         .is_err()
     );
 }
+
+#[test]
+fn search_keeps_emoji_and_thai_marks_inside_words() {
+    let (_d, v, _s) = test_vault();
+    let p = EntryPatch {
+        title: Some("Café ☕ club".into()),
+        site: Some("coffee.example".into()),
+        ..Default::default()
+    };
+    apply(&v, &Actor::User, None, Change::AddEntry(p)).unwrap();
+    let p = EntryPatch {
+        title: Some("ธนาคารไทย".into()),
+        site: Some("bank.th".into()),
+        ..Default::default()
+    };
+    apply(&v, &Actor::User, None, Change::AddEntry(p)).unwrap();
+    add(&v, "github.com");
+    assert_eq!(
+        entries::list(&v, "☕", None, None).len(),
+        1,
+        "an emoji query is a word, not nothing"
+    );
+    assert_eq!(entries::list(&v, "ไทย", None, None).len(), 1);
+    assert_eq!(entries::list(&v, "café", None, None).len(), 1);
+    assert_eq!(entries::words("a-b.c d"), ["a", "b", "c", "d"]);
+}
+
+#[test]
+fn notes_and_field_values_refuse_control_characters_but_keep_line_breaks() {
+    let (_d, v, _s) = test_vault();
+    let e = add(&v, "github.com");
+    let bad = EntryPatch {
+        notes: Some("bell\u{7}".into()),
+        ..Default::default()
+    };
+    assert!(
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::UpdateEntry {
+                id: e.id.clone(),
+                patch: bad
+            }
+        )
+        .is_err()
+    );
+    let bad = EntryPatch {
+        fields: Some(vec![crate::model::Field {
+            name: "PIN".into(),
+            value: "1\u{0}2".into(),
+            secret: true,
+        }]),
+        ..Default::default()
+    };
+    assert!(
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::UpdateEntry {
+                id: e.id.clone(),
+                patch: bad
+            }
+        )
+        .is_err()
+    );
+    let ok = EntryPatch {
+        notes: Some("line one\r\nline two\tend".into()),
+        ..Default::default()
+    };
+    apply(
+        &v,
+        &Actor::User,
+        None,
+        Change::UpdateEntry {
+            id: e.id.clone(),
+            patch: ok,
+        },
+    )
+    .unwrap();
+    assert!(entries::get(&v, &e.id).unwrap().notes.contains('\n'));
+}

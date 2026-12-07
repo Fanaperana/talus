@@ -54,8 +54,9 @@ impl From<&Entry> for EntrySummary {
 }
 
 /// Lower-case words of a text, for prefix search.
+/// Split on spaces and ASCII punctuation only, so emoji and combining marks (Thai tone marks) stay inside words.
 pub fn words(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_alphanumeric())
+    s.split(|c: char| c.is_whitespace() || c.is_ascii_punctuation())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect()

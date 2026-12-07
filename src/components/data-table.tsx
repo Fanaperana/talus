@@ -224,7 +224,8 @@ export function PeekPanel({ label, onClose, toolbar, children }: { label: string
   const drag = (e: React.PointerEvent) => {
     const startX = e.clientX;
     const startW = shown;
-    const max = Math.max(380, window.innerWidth - 560);
+    // Same limit as `shown`, so the kept width is the width the user saw.
+    const max = Math.max(380, window.innerWidth - 248 - 440);
     const move = (ev: PointerEvent) => setWidth(Math.min(max, Math.max(380, startW + (startX - ev.clientX))));
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);

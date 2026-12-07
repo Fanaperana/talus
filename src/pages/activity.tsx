@@ -13,7 +13,7 @@ const LABELS: Record<string, string> = {
   'vault.backup': 'Backed up the vault', 'vault.rekey': 'Replaced all keys after a compromise',
   'settings.set': 'Changed settings', 'token.create': 'Created an agent token', 'token.revoke': 'Revoked an agent token',
   'mcp.search_entries': 'Searched entries', 'mcp.get_entry': 'Read an entry', 'mcp.list_tags': 'Listed tags', 'mcp.generate_passphrase': 'Generated a passphrase',
-  'mcp.copy_password': 'Copied a password', 'mcp.reveal_password': 'Asked to see a password', 'mcp.reveal_field': 'Asked to see a secret field',
+  'mcp.copy_password': 'Copied a password', 'mcp.rotate_password': 'Asked to rotate a password', 'mcp.update_entry': 'Asked to edit an entry', 'mcp.add_entry': 'Asked to add an entry', 'mcp.reveal_password': 'Asked to see a password', 'mcp.reveal_field': 'Asked to see a secret field',
 };
 
 export function Activity() {
@@ -35,8 +35,9 @@ export function Activity() {
               {agent ? <Bot className="size-3.5 shrink-0 text-purple" /> : <User className="size-3.5 shrink-0 text-faint" />}
               <span className="w-36 shrink-0 truncate text-muted-foreground">{agent ? r.actor.slice(6) : 'You'}</span>
               <span className="w-64 shrink-0 truncate">{LABELS[r.action] ?? r.action}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{r.target ? titles[r.target] ?? '' : ''}</span>
-              {r.error && <Pill tone="red" title={r.error} className="max-w-60">{r.error}</Pill>}
+              {/* The entry keeps its width; the error takes what is left (at 1024 px the title shrank to "F…"). */}
+              <span className="w-40 shrink-0 truncate text-muted-foreground">{r.target ? titles[r.target] ?? '' : ''}</span>
+              <span className="flex min-w-0 flex-1 justify-end">{r.error && <Pill tone="red" title={r.error} className="max-w-80 shrink">{r.error}</Pill>}</span>
               <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-faint" title={r.at}>{relative(r.at)}</span>
             </div>
           );

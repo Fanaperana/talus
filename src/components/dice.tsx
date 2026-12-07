@@ -43,7 +43,7 @@ export function WordCard({ word, index, rolling, compact }: { word: RolledWord; 
   }, [rolling, word, index]);
   const settled = faces === word.dice;
   return (
-    <div className={cn('flex w-full flex-col items-center gap-1.5 rounded-lg border border-border bg-card shadow-xs', compact ? 'px-2 py-1.5' : 'px-3 py-3')}>
+    <div className={cn('flex w-full flex-col items-center gap-1.5 rounded-lg border border-border bg-card shadow-xs', compact ? 'px-2 pb-1.5 pt-4' : 'px-3 pb-3 pt-5')}>
       <div className="flex gap-0.5">
         {faces.map((f, i) => (
           <Die key={i} face={f} size={compact ? 13 : 20} />

@@ -100,8 +100,9 @@ export function RecoverDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     }
   };
   const last = kit.split('-').at(-1) ?? '';
+  // Once the new kit is shown, only "Go to To switch" closes: Escape or the X closed it before it was confirmed.
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!kit || !o) onOpenChange(o); }} title={kit ? 'New keys are in place' : 'Recover from a compromise'} width={560}
+    <Dialog open={open} onOpenChange={(o) => { if (!kit || o) onOpenChange(o); }} closable={!kit} title={kit ? 'New keys are in place' : 'Recover from a compromise'} width={560}
       description={kit ? undefined : 'Use this if malware may have run on this computer, or your phrase or recovery kit may have been seen.'}>
       {kit ? (
         <div className="space-y-3">
@@ -124,8 +125,9 @@ export function RecoverDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           </ul>
           <Field label="Current phrase"><Input autoFocus type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className="font-mono" aria-label="Current phrase" /></Field>
           <Field label="New phrase" hint="At least 6 words. Write it down before you continue.">
-            <div className="flex gap-2">
-              <Input value={next} onChange={(e) => setNext(e.target.value)} className="flex-1 font-mono" aria-label="New phrase" />
+            {/* Input on its own line: next to the button a 7-word phrase was cut off, and it must be written down whole. */}
+            <div className="flex flex-col items-start gap-2">
+              <Input value={next} onChange={(e) => setNext(e.target.value)} className="w-full font-mono" aria-label="New phrase" />
               <Button onClick={() => void roll()}><Dices /> Roll 7 words</Button>
             </div>
           </Field>

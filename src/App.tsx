@@ -123,7 +123,7 @@ function Main() {
       />
       <main className="min-w-0 flex-1">
         <ErrorBoundary resetKey={routeKey(route)} onHome={() => go({ page: 'entries' })}>
-          {route.page === 'entries' && <Entries tag={route.tag} imported={route.imported} addSignal={addSignal} onImport={() => setImporting(true)} />}
+          {route.page === 'entries' && <Entries tag={route.tag} imported={route.imported} addSignal={addSignal} onAddHandled={() => setAddSignal(0)} onImport={() => setImporting(true)} />}
           {route.page === 'generator' && <Generator />}
           {route.page === 'agents' && <Agents />}
           {route.page === 'activity' && <Activity />}

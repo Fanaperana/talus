@@ -136,6 +136,11 @@ export function Create({ onDone }: { onDone(): void }) {
   useEffect(() => {
     if (mode !== 'dice') return;
     const digits = rolls.replace(/\D/g, '');
+    if (/[0789]/.test(digits)) {
+      setRolled(null);
+      setErr('Dice show 1 to 6 only.');
+      return;
+    }
     if (digits.length < 5) {
       setRolled(null);
       setErr('');
@@ -221,7 +226,7 @@ export function Create({ onDone }: { onDone(): void }) {
         </div>
         {mode === 'app' ? (
           <div className="flex items-center gap-2">
-            <Select value={count} onChange={(e) => { const n = Number(e.target.value); setCount(n); void roll(n); }} className="w-28" aria-label="Words">
+            <Select value={count} onChange={(e) => { const n = Number(e.target.value); setCount(n); void roll(n); }} className="w-32" aria-label="Words">
               {[6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n} words</option>)}
             </Select>
             <Button onClick={() => void roll()}><RefreshCw /> Roll again</Button>

@@ -23,12 +23,35 @@ function Avatar({ title }: { title: string }) {
 const REASON: Record<string, string> = { rotate: 'replaced by a new one', edit: 'changed by an edit', restore: 'replaced by a restore' };
 
 const columns: Column<EntrySummary>[] = [
-  { id: 'title', label: 'Name', icon: <Type />, width: 'minmax(220px,1fr)', render: (r) => <><Avatar title={r.title} /><span className="truncate">{r.title}</span>{r.title !== r.site && <span className="truncate text-[12px] text-faint">{r.site}</span>}</> },
+  { id: 'title', label: 'Name', icon: <Type />, width: 'minmax(220px,1fr)', render: (r) => <><Avatar title={r.title} /><span className="truncate" title={r.title}>{r.title}</span>{r.title !== r.site && <span className="min-w-0 flex-1 truncate text-[12px] text-faint" title={r.site}>{r.site}</span>}</> },
   { id: 'login', label: 'Login', icon: <User />, width: '180px', wide: true, render: (r) => <span className="truncate text-muted-foreground">{r.login || r.email || '—'}</span> },
   { id: 'strength', label: 'Password', icon: <ShieldCheck />, width: '130px', render: (r) => { if (r.imported) return <Pill tone="amber" icon={ArrowRightLeft} title="Still uses its old password: switch it to a Talus password">To switch</Pill>; const s = strength(r.bits); return <Pill tone={s.tone} title={bitsText(r.bits)}>{s.label}</Pill>; } },
   { id: 'tags', label: 'Tags', icon: <Hash />, width: '170px', wide: true, render: (r) => r.tags.map((t) => <TagPill key={t} tag={t} />) },
   { id: 'used', label: 'Last used', icon: <CalendarClock />, width: '110px', wide: true, render: (r) => <span className="tabular-nums text-muted-foreground">{r.last_used ? relative(r.last_used) : 'Never'}</span> },
 ];
+
+/** Sort value per column: strings compare without case, empty values go last. */
+const sortKey: Record<string, (r: EntrySummary) => string | number> = {
+  title: (r) => r.title.toLowerCase(),
+  login: (r) => (r.login || r.email).toLowerCase(),
+  strength: (r) => (r.imported ? -1 : r.bits),
+  tags: (r) => r.tags.join(' '),
+  used: (r) => r.last_used ?? '',
+};
+
+function sortRows(rows: EntrySummary[], sort: string | undefined, dir: 'asc' | 'desc') {
+  const key = sort ? sortKey[sort] : undefined;
+  if (!key) return rows;
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = key(a);
+    const y = key(b);
+    if (x === y) return a.title.localeCompare(b.title);
+    if (x === '') return 1;
+    if (y === '') return -1;
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * sign;
+  });
+}
 
 function CopyButton({ label, onCopy }: { label: string; onCopy(): void }) {
   return (
@@ -44,10 +67,28 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
   const [e, setE] = useState<Entry | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [revealedFields, setRevealedFields] = useState<Set<string>>(new Set());
+  const [confirmForget, setConfirmForget] = useState(false);
+  // Shown secret fields hide again after 30 s, like the password.
+  useEffect(() => {
+    if (revealedFields.size === 0) return;
+    const t = setTimeout(() => setRevealedFields(new Set()), 30_000);
+    return () => clearTimeout(t);
+  }, [revealedFields]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [restoring, setRestoring] = useState<number | null>(null);
+  // One action at a time: a fast double click must not copy twice or make two new passwords.
+  const inFlight = useRef(false);
+  const once = (fn: () => Promise<void>) => async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      await fn();
+    } finally {
+      inFlight.current = false;
+    }
+  };
 
   useEffect(() => {
     api.getEntry(id).then(setE, () => onGone());
@@ -64,7 +105,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
   if (!e) return <div className="p-4 text-[13px] text-faint">Loading…</div>;
   const bits = recipeBits(e.recipe);
   const st = strength(bits);
-  const copyPw = async () => {
+  const copyPw = once(async () => {
     try {
       const s = await api.copyPassword(e.id);
       toast(`Password copied. Clears in ${s} s`);
@@ -72,7 +113,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
     } catch (err) {
       toast(message(err), 'error');
     }
-  };
+  });
   const plain = (text: string, what: string) => api.copyText(text).then(() => toast(`${what} copied`), (err: unknown) => toast(message(err), 'error'));
 
   return (
@@ -89,8 +130,8 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         <div className="flex items-center gap-2.5">
           <span className="scale-150 origin-left"><Avatar title={e.title} /></span>
           <div className="ml-3 min-w-0">
-            <div className="truncate font-heading text-[16px] font-bold">{e.title}</div>
-            <div className="truncate text-[12.5px] text-muted-foreground">{e.site}</div>
+            <div className="truncate font-heading text-[16px] font-bold" title={e.title}>{e.title}</div>
+            <div className="truncate text-[12.5px] text-muted-foreground" title={e.site}>{e.site}</div>
           </div>
         </div>
 
@@ -135,7 +176,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
           <Prop key={f.name} icon={f.secret ? KeyRound : ListPlus} label={f.name}>
             <span className={cn('min-w-0 truncate', f.secret && !revealedFields.has(f.name) && 'tracking-widest text-faint')}>{f.secret && !revealedFields.has(f.name) ? '••••••••' : f.value}</span>
             {f.secret && (
-              <Button variant="ghost" size="icon-sm" aria-label={`Show ${f.name}`} onClick={() => setRevealedFields((s) => { const n = new Set(s); if (n.has(f.name)) n.delete(f.name); else n.add(f.name); return n; })}>
+              <Button variant="ghost" size="icon-sm" aria-label={`${revealedFields.has(f.name) ? 'Hide' : 'Show'} ${f.name}`} onClick={() => setRevealedFields((s) => { const n = new Set(s); if (n.has(f.name)) n.delete(f.name); else n.add(f.name); return n; })}>
                 {revealedFields.has(f.name) ? <EyeOff /> : <Eye />}
               </Button>
             )}
@@ -144,13 +185,13 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         ))}
         {e.history.length > 0 && (
           <>
-            <SectionLabel right={<button type="button" className="text-[11.5px] text-faint hover:text-red" onClick={() => api.forgetHistory(e.id).then(() => { refresh(); toast('Earlier passwords erased'); }, (err: unknown) => toast(message(err), 'error'))}>Forget all</button>}>Earlier passwords</SectionLabel>
+            <SectionLabel right={<button type="button" className="text-[11.5px] text-faint hover:text-red" onClick={() => setConfirmForget(true)}>Forget all…</button>}>Earlier passwords</SectionLabel>
             <div className="overflow-hidden rounded-lg border border-border">
               {e.history.map((h, i) => (
                 <div key={i} className="flex h-8 items-center gap-2 border-b border-border px-2.5 text-[12.5px] last:border-b-0">
                   <History className="size-3.5 shrink-0 text-faint" />
                   <span className="min-w-0 flex-1 truncate">
-                    {h.was_imported ? 'Old password' : `Version ${h.counter + 1}`}
+                    {h.was_imported ? 'Old password' : h.site !== e.site || h.login !== e.login ? `Version ${h.counter + 1} for ${h.login || '(no login)'} @ ${h.site}` : `Version ${h.counter + 1}`}
                     <span className="text-muted-foreground"> · {REASON[h.reason] ?? h.reason} by {h.by.startsWith('agent:') ? h.by.slice(6) : 'you'} · {relative(h.until)}</span>
                   </span>
                   <CopyButton label="Copy this earlier password" onCopy={() => api.copyPrevious(e.id, i).then((s) => toast(`Earlier password copied. Clears in ${s} s`), (err: unknown) => toast(message(err), 'error'))} />
@@ -171,32 +212,40 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
       <Dialog open={restoring !== null} onOpenChange={(o) => !o && setRestoring(null)} title="Make this password current again?" description={<>Use this when a change was a mistake and the site still has the earlier password. The current password of <b>{e.title}</b> moves to Earlier passwords, so you can undo this too.</>}>
         <div className="flex justify-end gap-2">
           <Button onClick={() => setRestoring(null)}>Cancel</Button>
-          <Button variant="primary" onClick={async () => { if (restoring === null) return; try { await api.restorePassword(e.id, restoring); setRestoring(null); refresh(); toast('Earlier password restored'); } catch (err) { toast(message(err), 'error'); } }}><Undo2 /> Restore</Button>
+          <Button variant="primary" onClick={once(async () => { if (restoring === null) return; try { await api.restorePassword(e.id, restoring); setRestoring(null); refresh(); toast('Earlier password restored'); } catch (err) { toast(message(err), 'error'); } })}><Undo2 /> Restore</Button>
+        </div>
+      </Dialog>
+      <Dialog open={confirmForget} onOpenChange={setConfirmForget} title="Erase earlier passwords?" description={<>The {e.history.length} earlier passwords of <b>{e.title}</b> are erased for good. You can no longer undo past changes to this entry.</>}>
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => setConfirmForget(false)}>Cancel</Button>
+          <Button variant="danger" onClick={() => api.forgetHistory(e.id).then(() => { setConfirmForget(false); refresh(); toast('Earlier passwords erased'); }, (err: unknown) => toast(message(err), 'error'))}><Trash2 /> Erase</Button>
         </div>
       </Dialog>
       <SwitchDialog entry={e} open={switching} onOpenChange={setSwitching} onDone={refresh} />
       <Dialog open={confirmRotate} onOpenChange={setConfirmRotate} title="Make a new password?" description={<>Change it on the site right after, using the new one. The current password of <b>{e.title}</b> stays under Earlier passwords, so you can undo this.</>}>
         <div className="flex justify-end gap-2">
           <Button onClick={() => setConfirmRotate(false)}>Cancel</Button>
-          <Button variant="primary" onClick={async () => { try { await api.rotatePassword(e.id); setConfirmRotate(false); refresh(); toast('New password ready'); } catch (err) { toast(message(err), 'error'); } }}><RotateCw /> New password</Button>
+          <Button variant="primary" onClick={once(async () => { try { await api.rotatePassword(e.id); setConfirmRotate(false); refresh(); toast('New password ready'); } catch (err) { toast(message(err), 'error'); } })}><RotateCw /> New password</Button>
         </div>
       </Dialog>
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title={`Delete ${e.title}?`} description="The entry and its details are removed. Its password can be rebuilt only if you add the same site, login and recipe again.">
         <div className="flex justify-end gap-2">
           <Button onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button variant="danger" onClick={async () => { try { await api.deleteEntry(e.id); setConfirmDelete(false); onGone(); refresh(); toast('Entry deleted'); } catch (err) { toast(message(err), 'error'); } }}><Trash2 /> Delete</Button>
+          <Button variant="danger" onClick={once(async () => { try { await api.deleteEntry(e.id); setConfirmDelete(false); onGone(); refresh(); toast('Entry deleted'); } catch (err) { toast(message(err), 'error'); } })}><Trash2 /> Delete</Button>
         </div>
       </Dialog>
     </PeekPanel>
   );
 }
 
-export function Entries({ tag, imported, addSignal, onImport }: { tag?: string; imported?: boolean; addSignal: number; onImport(): void }) {
+export function Entries({ tag, imported, addSignal, onAddHandled, onImport }: { tag?: string; imported?: boolean; addSignal: number; onAddHandled(): void; onImport(): void }) {
   const { version, refresh } = useApp();
   const [rows, setRows] = useState<EntrySummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState('');
   const [peek, setPeek] = useState<string | undefined>();
+  const [sort, setSort] = useState<{ id?: string; dir: 'asc' | 'desc' }>({ dir: 'asc' });
+  const onSort = (id: string) => setSort((s) => (s.id === id ? { id, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { id, dir: 'asc' }));
   const [form, setForm] = useState<{ open: boolean; entry: Entry | null }>({ open: false, entry: null });
   const search = useRef<HTMLInputElement>(null);
 
@@ -204,9 +253,14 @@ export function Entries({ tag, imported, addSignal, onImport }: { tag?: string; 
     api.listEntries(query, tag).then((r) => { setRows(imported ? r.filter((x) => x.imported) : r); setLoaded(true); }, () => setLoaded(true));
   }, [query, tag, imported, version]);
   useEffect(() => {
-    if (addSignal) setForm({ open: true, entry: null });
-  }, [addSignal]);
+    // Consume the signal: left set, it would reopen the form every time this page mounts again.
+    if (!addSignal) return;
+    setForm({ open: true, entry: null });
+    onAddHandled();
+  }, [addSignal, onAddHandled]);
   const close = useCallback(() => setPeek(undefined), []);
+  // Another tag or view: the open entry may not be in it.
+  useEffect(close, [tag, imported, close]);
 
   return (
     <PageFrame
@@ -220,8 +274,11 @@ export function Entries({ tag, imported, addSignal, onImport }: { tag?: string; 
       {loaded && (
         <DataTable
           label="Entries"
-          rows={rows}
+          rows={sortRows(rows, sort.id, sort.dir)}
           columns={columns}
+          sort={sort.id}
+          dir={sort.dir}
+          onSort={onSort}
           peek={peek}
           onPeek={setPeek}
           searchRef={search}

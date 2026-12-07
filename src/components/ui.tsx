@@ -233,7 +233,8 @@ export function SectionLabel({ children, right }: { children: ReactNode; right?:
 
 /* Dialog ------------------------------------------------------------ */
 
-export function Dialog({ open, onOpenChange, title, description, children, width = 480 }: { open: boolean; onOpenChange(v: boolean): void; title: string; description?: ReactNode; children: ReactNode; width?: number }) {
+/** `closable={false}` hides the X, for a step the user must finish (the caller also ignores Escape in onOpenChange). */
+export function Dialog({ open, onOpenChange, title, description, children, width = 480, closable = true }: { open: boolean; onOpenChange(v: boolean): void; title: string; description?: ReactNode; children: ReactNode; width?: number; closable?: boolean }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
@@ -248,11 +249,13 @@ export function Dialog({ open, onOpenChange, title, description, children, width
               <D.Title className="font-heading text-[14px] font-bold">{title}</D.Title>
               {description && <div className="mt-1 text-[12.5px] text-muted-foreground">{description}</div>}
             </div>
-            <D.Close asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Close">
-                <X />
-              </Button>
-            </D.Close>
+            {closable && (
+              <D.Close asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="Close">
+                  <X />
+                </Button>
+              </D.Close>
+            )}
           </div>
           {children}
         </D.Content>

@@ -1,6 +1,6 @@
 import { Plus, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { RecipeEditor } from '@/components/recipe';
+import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_WORDS, RecipeEditor } from '@/components/recipe';
 import { Button, Dialog, Field, Input, Pill, Switch, Textarea } from '@/components/ui';
 import { api, bitsText, strength, type Entry, type Field as F, type Recipe } from '@/lib/api';
 import { message } from '@/lib/utils';
@@ -23,20 +23,31 @@ export function siteOf(url: string) {
 
 export function EntryForm({ open, onOpenChange, entry, onSaved }: { open: boolean; onOpenChange(v: boolean): void; entry: Entry | null; onSaved(e: Entry): void }) {
   const toast = useToast();
-  const [d, setD] = useState<Draft>(blank({ kind: 'words', count: 5, separator: '-', capitalize: true, digits: true, symbol: false }));
+  const [d, setD] = useState<Draft>(blank(DEFAULT_WORDS));
   const [preview, setPreview] = useState<{ password: string; bits: number } | null>(null);
   const [previewErr, setPreviewErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // State updates land after the next render, so a fast double click would pass a `busy` check twice.
+  const saving = useRef(false);
 
   useEffect(() => {
     if (!open) return;
-    if (entry) setD(fromEntry(entry));
-    else void api.getSettings().then((s) => setD(blank(s.default_recipe)));
+    if (entry) {
+      setD(fromEntry(entry));
+      return;
+    }
+    // Reset now, then only fill in the default recipe: replacing the whole draft when settings arrive wiped what
+    // the user had already typed.
+    setD(blank(DEFAULT_WORDS));
+    let live = true;
+    void api.getSettings().then((s) => { if (live) setD((p) => ({ ...p, recipe: s.default_recipe })); });
+    return () => { live = false; };
   }, [open, entry]);
 
   useEffect(() => {
     if (!open || !d.site.trim()) {
       setPreview(null);
+      setPreviewErr('');
       return;
     }
     // Ignore answers to older inputs: only the latest request may set the preview.
@@ -54,6 +65,8 @@ export function EntryForm({ open, onOpenChange, entry, onSaved }: { open: boolea
   const changesPassword = entry && (d.site.trim().toLowerCase() !== entry.site.toLowerCase() || d.login.trim().toLowerCase() !== entry.login.toLowerCase() || JSON.stringify(d.recipe) !== JSON.stringify(entry.recipe));
 
   const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
       const saved = await api.saveEntry(entry?.id ?? null, {
@@ -66,6 +79,7 @@ export function EntryForm({ open, onOpenChange, entry, onSaved }: { open: boolea
     } catch (e) {
       toast(message(e), 'error');
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -99,7 +113,7 @@ export function EntryForm({ open, onOpenChange, entry, onSaved }: { open: boolea
           <div className="text-[12px] font-medium text-muted-foreground">Password recipe</div>
           <RecipeEditor value={d.recipe} onChange={(recipe) => setD({ ...d, recipe })} />
           <div className="flex h-8 items-center gap-2 rounded-md bg-muted px-2.5">
-            <span className="min-w-0 flex-1 truncate font-mono text-[13px]" data-testid="preview">{preview?.password ?? <span className="text-faint">{previewErr || 'Type a site to see the password'}</span>}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[13px]" data-testid="preview">{preview?.password ?? <span className={previewErr ? 'text-red' : 'text-faint'}>{previewErr || 'Type a site to see the password'}</span>}</span>
             {preview && <Pill tone={st.tone}>{st.label}</Pill>}
             {preview && <span className="shrink-0 text-[11.5px] tabular-nums text-faint">{bitsText(preview.bits)}</span>}
           </div>
@@ -131,7 +145,7 @@ export function EntryForm({ open, onOpenChange, entry, onSaved }: { open: boolea
 
         <div className="flex justify-end gap-2">
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button type="submit" variant="primary" size="md" disabled={busy || !d.site.trim()}>{entry ? 'Save' : 'Add entry'}</Button>
+          <Button type="submit" variant="primary" size="md" disabled={busy || !d.site.trim() || !!previewErr}>{entry ? 'Save' : 'Add entry'}</Button>
         </div>
       </form>
     </Dialog>

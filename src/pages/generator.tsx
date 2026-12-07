@@ -11,6 +11,13 @@ import { cn, message } from '@/lib/utils';
 export function crackTime(bits: number) {
   const s = 2 ** (bits - 1) / 1e12;
   const units: [number, string][] = [[3.156e7 * 1e9, 'billion years'], [3.156e7 * 1e6, 'million years'], [3.156e7, 'years'], [86400, 'days'], [3600, 'hours'], [60, 'minutes'], [1, 'seconds']];
+  const years = s / 3.156e7;
+  // Past a million billion years the digits no longer fit the tile: write a power of ten.
+  if (years >= 1e15) {
+    const exp = Math.floor(Math.log10(years));
+    const sup = String(exp).replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)]!);
+    return `${(years / 10 ** exp).toFixed(1)} × 10${sup} years`;
+  }
   for (const [u, name] of units) if (s >= u) return `${(s / u).toLocaleString(undefined, { maximumFractionDigits: s / u < 10 ? 1 : 0 })} ${name}`;
   return 'instantly';
 }
@@ -45,7 +52,10 @@ export function Generator() {
   useEffect(() => {
     if (mode !== 'dice') return;
     const digits = rolls.replace(/\D/g, '');
-    if (digits.length < 5) return setRolled(null);
+    if (digits.length < 5) {
+      setErr('');
+      return setRolled(null);
+    }
     api.diceFromRolls(digits.slice(0, digits.length - (digits.length % 5))).then((r) => { setRolled(r); setErr(''); }, (e) => setErr(message(e)));
   }, [rolls, mode]);
 
@@ -69,7 +79,7 @@ export function Generator() {
             </div>
             {mode === 'app' && (
               <>
-                <Select value={count} onChange={(e) => { const n = Number(e.target.value); setCount(n); void roll(n); }} className="w-28" aria-label="Words">
+                <Select value={count} onChange={(e) => { const n = Number(e.target.value); setCount(n); void roll(n); }} className="w-32" aria-label="Words">
                   {[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => <option key={n} value={n}>{n} words</option>)}
                 </Select>
                 <Button onClick={() => void roll()}><RefreshCw /> Roll</Button>
@@ -88,8 +98,8 @@ export function Generator() {
           </div>
 
           <div className="flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 shadow-xs">
-            <span className="min-w-0 flex-1 truncate font-mono text-[14px]" data-testid="phrase">{phrase || <span className="text-faint">…</span>}</span>
-            <Pill tone={st.tone}>{st.label}</Pill>
+            <span className="min-w-0 flex-1 truncate font-mono text-[14px]" data-testid="phrase" title={phrase || undefined}>{phrase || <span className="text-faint">…</span>}</span>
+            {phrase && <Pill tone={st.tone}>{st.label}</Pill>}
             <Button size="sm" variant="ghost" disabled={!phrase} onClick={() => void copy()} aria-label="Copy phrase"><Copy /> Copy</Button>
           </div>
 

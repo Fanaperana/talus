@@ -53,6 +53,8 @@ export function ImportDialog({ open, onOpenChange, onDone }: { open: boolean; on
       setPreview(p);
     } catch (e) {
       setErr(message(e));
+      setCsv('');
+      setFileName(f.name);
       setPreview(null);
     }
   };
@@ -84,6 +86,9 @@ export function ImportDialog({ open, onOpenChange, onDone }: { open: boolean; on
               </div>
             ))}
           </div>
+          {preview && preview.without_password > 0 && (
+            <div className="text-[12px] text-muted-foreground">{plural(preview.without_password, 'login')} without a password left out.</div>
+          )}
           <div className="flex gap-2 rounded-lg bg-red-soft px-3 py-2.5 text-[12.5px] text-red">
             <Trash2 className="mt-0.5 size-3.5 shrink-0" />
             <span><b>Delete the CSV file now</b> ({fileName}) and empty the Recycle Bin. It holds every password in plain text. Talus has not kept a copy.</span>

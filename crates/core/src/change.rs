@@ -133,6 +133,18 @@ pub enum Outcome {
 const MAX_TEXT: usize = 500;
 const MAX_NOTES: usize = 20_000;
 
+/// Notes and field values may hold line breaks and tabs, but no other control character.
+fn check_text(label: &str, v: &str) -> Result<()> {
+    if v.chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(Error::Invalid(format!(
+            "{label}: control characters are not allowed"
+        )));
+    }
+    Ok(())
+}
+
 fn clean_line(label: &str, s: &str) -> Result<String> {
     let t = s.trim();
     if t.chars().count() > MAX_TEXT {
@@ -182,6 +194,7 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
                 "notes are longer than {MAX_NOTES} characters"
             )));
         }
+        check_text("notes", v)?;
         e.notes.clone_from(v);
     }
     if let Some(v) = &p.tags {
@@ -197,6 +210,7 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
             if f.value.chars().count() > MAX_NOTES {
                 return Err(Error::Invalid(format!("field {name} is too long")));
             }
+            check_text(&format!("field {name}"), &f.value)?;
             out.push(Field {
                 name,
                 value: f.value.clone(),

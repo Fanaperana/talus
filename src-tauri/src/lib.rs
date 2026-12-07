@@ -348,7 +348,11 @@ struct BackupStatus {
 fn backup_status(s: S<'_>) -> R<BackupStatus> {
     let v = open(&s)?;
     Ok(BackupStatus {
-        folder: talus_core::backup::folder(&v).display().to_string(),
+        // One kind of slash on screen (TALUS_DIR may use '/', joins add '\').
+        folder: talus_core::backup::folder(&v)
+            .display()
+            .to_string()
+            .replace('/', std::path::MAIN_SEPARATOR_STR),
         custom: v.read(|b| b.settings.backup_dir.is_some()),
         last: v.read(|b| b.last_backup.clone()),
     })

@@ -1,4 +1,5 @@
 import { CaseSensitive, Hash, Type } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Input, Select, Switch } from '@/components/ui';
 import type { Recipe } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -26,8 +27,38 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   );
 }
 
+/** Length 8..128. Keeps the typed text while editing (clamping each keystroke made "16" impossible to type) and clamps on blur. */
+function LengthInput({ value, onChange }: { value: number; onChange(n: number): void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const clamp = (s: string) => Math.max(8, Math.min(128, Math.round(Number(s)) || 8));
+  return (
+    <Input
+      type="number"
+      min={8}
+      max={128}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        if (Number.isInteger(n) && n >= 8 && n <= 128) onChange(n);
+      }}
+      onBlur={() => {
+        const n = clamp(text);
+        setText(String(n));
+        if (n !== value) onChange(n);
+      }}
+      className="w-20 tabular-nums"
+      aria-label="Length"
+    />
+  );
+}
+
 /** Edit a password recipe: diceware words or characters. */
 export function RecipeEditor({ value, onChange }: { value: Recipe; onChange(r: Recipe): void }) {
+  // Switching tabs and back restores the recipe the user had on that tab (an edited entry's own), not the defaults.
+  const last = useRef<Record<Recipe['kind'], Recipe>>({ words: DEFAULT_WORDS, chars: DEFAULT_CHARS });
+  last.current[value.kind] = value;
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-1 rounded-md bg-muted p-0.5 text-[13px]" role="tablist" aria-label="Password kind">
@@ -37,7 +68,7 @@ export function RecipeEditor({ value, onChange }: { value: Recipe; onChange(r: R
             type="button"
             role="tab"
             aria-selected={value.kind === k}
-            onClick={() => value.kind !== k && onChange(k === 'words' ? DEFAULT_WORDS : DEFAULT_CHARS)}
+            onClick={() => value.kind !== k && onChange(last.current[k])}
             className={cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded', value.kind === k ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}
           >
             {k === 'words' ? <><Type className="size-3.5" /> Diceware words</> : <><CaseSensitive className="size-3.5" /> Characters</>}
@@ -47,7 +78,7 @@ export function RecipeEditor({ value, onChange }: { value: Recipe; onChange(r: R
       {value.kind === 'words' ? (
         <div className="grid grid-cols-2 gap-x-4 gap-y-1">
           <div className="flex items-center gap-2">
-            <Select value={value.count} onChange={(e) => onChange({ ...value, count: Number(e.target.value) })} className="w-28" aria-label="Word count">
+            <Select value={value.count} onChange={(e) => onChange({ ...value, count: Number(e.target.value) })} className="w-32" aria-label="Word count">
               {[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => <option key={n} value={n}>{n} words</option>)}
             </Select>
             <Select value={value.separator} onChange={(e) => onChange({ ...value, separator: e.target.value })} className="w-32" aria-label="Separator">
@@ -62,7 +93,7 @@ export function RecipeEditor({ value, onChange }: { value: Recipe; onChange(r: R
         <div className="grid grid-cols-2 gap-x-4 gap-y-1">
           <div className="flex items-center gap-2">
             <Hash className="size-3.5 text-faint" />
-            <Input type="number" min={8} max={128} value={value.length} onChange={(e) => onChange({ ...value, length: Math.max(8, Math.min(128, Number(e.target.value) || 8)) })} className="w-20 tabular-nums" aria-label="Length" />
+            <LengthInput value={value.length} onChange={(length) => onChange({ ...value, length })} />
             <span className="text-[12.5px] text-muted-foreground">characters</span>
           </div>
           <Toggle label="Lower case" checked={value.lower} onChange={(lower) => onChange({ ...value, lower })} />

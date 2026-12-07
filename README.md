@@ -16,7 +16,8 @@ key that lives on your device. AI agents can use it over MCP without ever seeing
 ![MCP](https://img.shields.io/badge/MCP-ready-7C3AED)
 ![Platform](https://img.shields.io/badge/tested%20on-Windows%2011-0078D4?logo=windows&logoColor=white)
 ![Passwords](https://img.shields.io/badge/passwords-rebuilt%2C%20not%20stored-success)
-![Tests](https://img.shields.io/badge/tests-56%20passing-success)
+![Tests](https://img.shields.io/badge/tests-58%20passing-success)
+![User tested](https://img.shields.io/badge/user%20tested-97%20checks-success)
 ![Import](https://img.shields.io/badge/import-Google%20Passwords-4285F4?logo=google&logoColor=white)
 
 <img src="docs/screenshots/entries-light.png" alt="Talus: entries list with the Nordbank entry open in the side preview" width="900" />
@@ -151,7 +152,7 @@ docs/            brief, key design decision, user manual, screenshots
 ## Tests
 
 ```bash
-cargo test --workspace                                   # 56 tests: core 48, MCP 8
+cargo test --workspace                                   # 58 tests: core 50, MCP 8
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
@@ -164,6 +165,12 @@ origin, locked vault, tag scopes, copy without exposure, reveal denied and appro
 remembered, imported passwords surviving a rotation, the 10-entry cap), agent password changes needing approval,
 backups (keep 10, restore keeps the replaced vault, once-a-day auto), recovery (old phrase, old kit and old tokens stop
 working, logins keep working) and token expiry. CI runs them on Windows.
+
+**Tested as a user, too.** [docs/TEST-PLAN.md](docs/TEST-PLAN.md) lists 97 checks over every screen, button, switch,
+field and edge case. They were run in the real window through the Tauri MCP server
+([hypothesi/mcp-server-tauri](https://github.com/hypothesi/mcp-server-tauri)) with `pnpm dev:app`; results per check
+are in [docs/test-runs/](docs/test-runs/): 67 pass, 26 fixed during the pass, 0 fail, 4 not drivable (native file
+dialogs, opening a real browser, and approving an agent's own request, which the automation must not do).
 
 ## Security model
 

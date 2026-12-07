@@ -18,6 +18,7 @@ export function Approvals() {
     return () => clearInterval(t);
   }, [queue.length]);
   const cur = queue[0];
+  // `what` is "password" or "field: <name>"; the dialog reads "the PIN of Fjord Mail", not "the field: PIN of …".
   const answer = (a: 'deny' | 'once' | 'ten_minutes') => {
     if (!cur) return;
     void api.answerApproval(cur.id, a);
@@ -38,7 +39,7 @@ export function Approvals() {
                 </>
               ) : (
                 <>
-                  <b>{cur.token_name}</b> asks for the <b>{cur.what}</b> of <b>{cur.entry_title}</b>.
+                  <b>{cur.token_name}</b> asks for the <b>{cur.what.replace(/^field: /, '')}</b> of <b>{cur.entry_title}</b>.
                   <div className="mt-1 text-[12px] text-muted-foreground">If you allow it, the value goes to the agent as text and may end up in its logs or context.</div>
                 </>
               )}

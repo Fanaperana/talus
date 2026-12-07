@@ -18,6 +18,40 @@ function Row({ title, text, children }: { title: string; text: string; children:
   );
 }
 
+/**
+ * A whole number in lo..hi. Keeps the typed text while editing (clamping each keystroke made "4" in the port field
+ * jump to 1024, so a port could not be typed) and clamps on blur. `live` applies valid values while typing; the port
+ * waits for blur or Enter, since every applied port restarts the MCP server.
+ */
+function NumInput({ value, lo, hi, live = true, onChange, className, label }: { value: number; lo: number; hi: number; live?: boolean; onChange(n: number): void; className: string; label: string }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  // Reads the field itself: a number input can show "" (rejected text) while the state still holds the last number.
+  const commit = (el: HTMLInputElement) => {
+    const n = Math.max(lo, Math.min(hi, Math.round(Number(el.value)) || lo));
+    el.value = String(n);
+    setText(String(n));
+    if (n !== value) onChange(n);
+  };
+  return (
+    <Input
+      type="number"
+      min={lo}
+      max={hi}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        if (live && Number.isInteger(n) && n >= lo && n <= hi && n !== value) onChange(n);
+      }}
+      onBlur={(e) => commit(e.currentTarget)}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget); }}
+      className={className}
+      aria-label={label}
+    />
+  );
+}
+
 export function Settings({ onImport }: { onImport(): void }) {
   const { version, refresh } = useApp();
   const toast = useToast();
@@ -44,7 +78,6 @@ export function Settings({ onImport }: { onImport(): void }) {
       toast(message(e), 'error');
     }
   };
-  const num = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || lo));
 
   return (
     <PageFrame title="Settings">
@@ -52,13 +85,13 @@ export function Settings({ onImport }: { onImport(): void }) {
         <div className="mx-auto max-w-[760px] px-6 py-5">
           <SectionLabel>Safety</SectionLabel>
           <Row title="Lock after idle" text="Minutes without using Talus. Agents count as idle.">
-            <Input type="number" min={1} max={240} value={s.auto_lock_min} onChange={(e) => void save({ ...s, auto_lock_min: num(e.target.value, 1, 240) })} className="w-20 tabular-nums" aria-label="Lock after minutes" />
+            <NumInput value={s.auto_lock_min} lo={1} hi={240} onChange={(auto_lock_min) => void save({ ...s, auto_lock_min })} className="w-20 tabular-nums" label="Lock after minutes" />
           </Row>
           <Row title="Clear copied secrets after" text="Seconds. Copied secrets are also kept out of Windows clipboard history.">
-            <Input type="number" min={5} max={300} value={s.clipboard_clear_s} onChange={(e) => void save({ ...s, clipboard_clear_s: num(e.target.value, 5, 300) })} className="w-20 tabular-nums" aria-label="Clear clipboard seconds" />
+            <NumInput value={s.clipboard_clear_s} lo={5} hi={300} onChange={(clipboard_clear_s) => void save({ ...s, clipboard_clear_s })} className="w-20 tabular-nums" label="Clear clipboard seconds" />
           </Row>
           <Row title="MCP port" text="Local port for agents. Change it if another app uses it.">
-            <Input type="number" min={1024} max={65535} value={s.mcp_port} onChange={(e) => void save({ ...s, mcp_port: num(e.target.value, 1024, 65535) })} className="w-24 tabular-nums" aria-label="MCP port" />
+            <NumInput value={s.mcp_port} lo={1024} hi={65535} live={false} onChange={(mcp_port) => void save({ ...s, mcp_port })} className="w-24 tabular-nums" label="MCP port" />
           </Row>
 
           <div className="mt-5"><SectionLabel>New entries</SectionLabel></div>

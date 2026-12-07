@@ -495,40 +495,54 @@ fn call(
             }
         }
         "add_entry" | "update_entry" | "rotate_password" => {
-            if !scope.write {
-                return deny("edit entries");
-            }
-            // Changing which password an entry has could lock the user out of the site: ask first.
-            if name != "add_entry" {
-                let e = visible(vault, scope, need(a, "id")?)?;
-                let what = if name == "rotate_password" {
-                    Some("give it a new password (rotate)".to_string())
-                } else {
-                    changes_password(&e, &patch(a)?)
-                };
-                if let Some(what) = what {
-                    let req = ApprovalRequest {
-                        kind: ApprovalKind::ChangePassword,
-                        token_id: token.id.clone(),
-                        token_name: token.name.clone(),
-                        entry_id: e.id.clone(),
-                        entry_title: e.title.clone(),
-                        what,
+            // Checks before the change (scope, visibility, approval). `change::apply` audits what it runs;
+            // a write refused here must be audited here, or a denied rotation would leave no trace.
+            let checked = (|| -> Result<Change, String> {
+                if !scope.write {
+                    return Err(
+                        "this token may not edit entries; the user can widen it in Talus → Agents"
+                            .into(),
+                    );
+                }
+                // Changing which password an entry has could lock the user out of the site: ask first.
+                if name != "add_entry" {
+                    let e = visible(vault, scope, need(a, "id")?)?;
+                    let what = if name == "rotate_password" {
+                        Some("give it a new password (rotate)".to_string())
+                    } else {
+                        changes_password(&e, &patch(a)?)
                     };
-                    if !host.approve(&req) {
-                        return Err("the user did not approve this password change".into());
+                    if let Some(what) = what {
+                        let req = ApprovalRequest {
+                            kind: ApprovalKind::ChangePassword,
+                            token_id: token.id.clone(),
+                            token_name: token.name.clone(),
+                            entry_id: e.id.clone(),
+                            entry_title: e.title.clone(),
+                            what,
+                        };
+                        if !host.approve(&req) {
+                            return Err("the user did not approve this password change".into());
+                        }
                     }
                 }
-            }
-            let c = match name {
-                "add_entry" => Change::AddEntry(patch(a)?),
-                "update_entry" => Change::UpdateEntry {
-                    id: need(a, "id")?.into(),
-                    patch: patch(a)?,
-                },
-                _ => Change::RotatePassword {
-                    id: need(a, "id")?.into(),
-                },
+                Ok(match name {
+                    "add_entry" => Change::AddEntry(patch(a)?),
+                    "update_entry" => Change::UpdateEntry {
+                        id: need(a, "id")?.into(),
+                        patch: patch(a)?,
+                    },
+                    _ => Change::RotatePassword {
+                        id: need(a, "id")?.into(),
+                    },
+                })
+            })();
+            let c = match checked {
+                Ok(c) => c,
+                Err(e) => {
+                    vault.audit(actor, &format!("mcp.{name}"), arg(a, "id"), Some(&e));
+                    return Err(e);
+                }
             };
             match change::apply(vault, actor, Some(scope), c).map_err(|e| e.to_string())? {
                 Outcome::Entry(e) => Ok(details(&e)),

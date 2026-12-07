@@ -391,6 +391,22 @@ async fn password_changes_by_agents_need_approval() {
         before,
         "nothing changed"
     );
+    let denied: Vec<String> = f.vault.read(|b| {
+        b.audit
+            .iter()
+            .filter(|e| {
+                e.error
+                    .as_deref()
+                    .is_some_and(|x| x.contains("did not approve"))
+            })
+            .map(|e| e.action.clone())
+            .collect()
+    });
+    assert_eq!(
+        denied,
+        ["mcp.rotate_password", "mcp.update_entry"],
+        "denied writes are in the activity log"
+    );
     // Details-only edits do not ask.
     let (err, text) = tool(
         &f,

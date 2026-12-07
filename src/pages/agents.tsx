@@ -27,7 +27,14 @@ function NewToken({ open, onOpenChange, port, onDone }: { open: boolean; onOpenC
   const [days, setDays] = useState('30');
   const [secret, setSecret] = useState('');
   useEffect(() => {
-    if (open) setSecret('');
+    if (open) {
+      // Every new token starts from the narrowest defaults.
+      setSecret('');
+      setName('Claude Code');
+      setScope({ copy: true, reveal: false, write: false, tags_any: [] });
+      setTags('');
+      setDays('30');
+    }
   }, [open]);
   const create = async () => {
     try {
@@ -116,10 +123,10 @@ export function Agents() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[880px] space-y-4 px-6 py-5">
           <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3 shadow-xs">
-            <Plug className="size-4 text-purple" />
+            <Plug className="size-4 shrink-0 text-purple" />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium">MCP server</div>
-              <div className="truncate text-[12px] text-muted-foreground">Local only: <span className="font-mono">http://127.0.0.1:{port}/mcp</span>. Agents need a token, and get nothing while the vault is locked.</div>
+              <div className="text-[12px] text-muted-foreground">Local only: <span className="font-mono">http://127.0.0.1:{port}/mcp</span>. Agents need a token, and get nothing while the vault is locked.</div>
             </div>
             {status?.error ? <Pill tone="red" title={status.error}>Error</Pill> : status?.running ? <Pill tone="green">Running</Pill> : <Pill>Off</Pill>}
             <Switch checked={!!settings?.mcp_enabled} onChange={(v) => void toggle(v)} label="MCP server" />

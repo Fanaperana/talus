@@ -1,0 +1,17 @@
+# H. Agents (MCP)
+
+Summary: 9 tests, 7 pass, 1 fixed, 1 n/t. Agent calls went over HTTP with curl to `http://127.0.0.1:47851/mcp` (initialize, tools/list, tools/call). Fixed: the approval dialog said "asks for the **field: PIN** of Fjord Mail".
+
+Two tokens were made in the UI: "Claude Code" (copy, reveal with approval, edit, 7 days, all entries) and "Work bot" (copy only, no expiry, tag `work`). Both were later revoked by J9.
+
+| ID | Result | Note |
+| --- | --- | --- |
+| H1 | pass | With MCP off, the switch shows Off, New token is disabled, and the empty state says "Turn on the MCP server first." |
+| H2 | pass | Turning it on shows the green Running pill and the toast "MCP server on". The empty-state text changes to "Create a token, then run the command it shows…". |
+| H3 | pass | Each of the 3 switches only flips (the dialog stays open, `type="button"`). The expiry select offers 7/30/90/365 days and Never. With tags `work`, the token is limited to the 3 `#work` entries. After Create, the `claude mcp add …` command with the `tls_…` token is shown once. Note: the second New token dialog kept the switches from the first one (all on) and did not go back to the default (copy only). That is harmless but worth a look. |
+| H4 | pass | Scope text: "all entries, read details, copy passwords, reveal with approval, edit" (cut off with a tooltip), and "entries tagged #work, read details, copy passwords" with a `#work` pill. Expiry shows "expires in 7 d" and "No expiry". Revoke strikes the token through, adds a Revoked pill, shows the toast "Work bot revoked", and drops the count from 2 to 1. Over HTTP the revoked token gets `-32002 missing, invalid or revoked token`, and a bad token gets HTTP 401. |
+| H5 | pass | `search_entries` and `get_entry` return details only: no password, just `bits` and the recipe. A secret field the agent added (Fjord Mail PIN) comes back as `(hidden: use reveal_field)`, and its value is not in search results. The Work bot token: an out-of-scope Nordbank gives "no entry with id …", the same as a made-up id. Search for "nordbank" returns 0, and list_tags shows only `work`. `reveal_password` on that token gives "this token may not reveal secrets". |
+| H6 | pass | Agent `copy_password` on Linear, with All entries open: the clipboard holds Linear's password (it matches `reveal_password`). Linear's Last used changes from Never to "just now" in the open list without a reload, and the toast reads "An agent copied a password. Clears in 20 s". The toast does not name the entry: a small UX gap. |
+| H7 | fixed | Agent `reveal_password` (GitHub) and `reveal_field` (Fjord Mail PIN): the dialog appears with Deny focused and a 60 s countdown. After Deny the agent gets "the user did not approve this request". **Bug:** for a field, the dialog read "asks for the **field: PIN** of Fjord Mail" because it showed the raw `what`. Fixed in `src/components/approval.tsx`: it now reads "asks for the **PIN** of Fjord Mail", and this was tested again. |
+| H8 | pass | Agent `rotate_password` (Linear): the dialog reads "An agent wants to change a password … give it a new password (rotate) for Linear", with Allow once / Deny. After Deny the agent gets "the user did not approve this password change", and `reveal_password` still gives the same password. (The denial is not in the Activity log: see I1.) |
+| H9 | n/t | Allow was never clicked: the automation must not approve its own request. Covered by the MCP unit tests. |

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The main window: core events, and opening http(s) links in the browser. All vault work goes through Talus commands.",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:allow-open-url"]
+  "permissions": ["core:default", "opener:allow-open-url", "dialog:allow-open"]
 }

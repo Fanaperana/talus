@@ -1,4 +1,5 @@
-import { ArrowLeft, Check, Dices, Eye, EyeOff, KeyRound, LockOpen, RefreshCw, ShieldCheck } from 'lucide-react';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { ArchiveRestore, ArrowLeft, Check, Dices, Eye, EyeOff, KeyRound, LockOpen, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Mark, WordRow } from '@/components/dice';
 import { Button, Field, Input, Pill, Select, Textarea } from '@/components/ui';
@@ -98,6 +99,16 @@ export function Create({ onDone }: { onDone(): void }) {
   const [err, setErr] = useState('');
   const confirmRef = useRef<HTMLInputElement>(null);
 
+  const restoreFromBackup = async () => {
+    const f = await openDialog({ title: 'Choose a Talus backup or vault file', filters: [{ name: 'Talus vault or backup', extensions: ['talus'] }] });
+    if (typeof f !== 'string') return;
+    try {
+      await api.restoreBackup(f);
+      onDone();
+    } catch (e) {
+      setErr(message(e));
+    }
+  };
   const roll = async (n = count) => {
     setErr('');
     try {
@@ -184,7 +195,10 @@ export function Create({ onDone }: { onDone(): void }) {
   return (
     <Frame wide>
       <div className="space-y-3">
-        <div className="font-heading text-[15px] font-bold">Roll your phrase</div>
+        <div className="flex items-center">
+          <div className="flex-1 font-heading text-[15px] font-bold">Roll your phrase</div>
+          <Button variant="ghost" onClick={() => void restoreFromBackup()}><ArchiveRestore /> Restore a backup…</Button>
+        </div>
         <p className="text-[13px] text-muted-foreground">Each word is one roll of five dice from the EFF list of 7,776 words. Six words give 77.5 bits; with the device key, a stolen vault file is out of reach.</p>
         <div className="flex items-center gap-1 rounded-md bg-muted p-0.5 text-[13px]" role="tablist">
           {(['app', 'dice'] as const).map((m) => (

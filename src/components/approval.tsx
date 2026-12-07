@@ -25,20 +25,29 @@ export function Approvals() {
   };
   const left = cur ? Math.max(0, Math.ceil((cur.until - now) / 1000)) : 0;
   return (
-    <Dialog open={!!cur} onOpenChange={(o) => !o && answer('deny')} title="An agent wants to see a secret" width={460}>
+    <Dialog open={!!cur} onOpenChange={(o) => !o && answer('deny')} title={cur?.kind === 'change' ? 'An agent wants to change a password' : 'An agent wants to see a secret'} width={460}>
       {cur && (
         <div className="space-y-3">
           <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card p-3">
             <Bot className="mt-0.5 size-4 shrink-0 text-purple" />
             <div className="text-[13px]">
-              <b>{cur.token_name}</b> asks for the <b>{cur.what}</b> of <b>{cur.entry_title}</b>.
-              <div className="mt-1 text-[12px] text-muted-foreground">If you allow it, the value goes to the agent as text and may end up in its logs or context.</div>
+              {cur.kind === 'change' ? (
+                <>
+                  <b>{cur.token_name}</b> asks to <b>{cur.what}</b> for <b>{cur.entry_title}</b>.
+                  <div className="mt-1 text-[12px] text-muted-foreground">Allow it only if you asked for this change and will update the password on the site. The current password stays under Earlier passwords, so it can be undone.</div>
+                </>
+              ) : (
+                <>
+                  <b>{cur.token_name}</b> asks for the <b>{cur.what}</b> of <b>{cur.entry_title}</b>.
+                  <div className="mt-1 text-[12px] text-muted-foreground">If you allow it, the value goes to the agent as text and may end up in its logs or context.</div>
+                </>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1 text-[12px] tabular-nums text-faint"><ShieldAlert className="size-3.5" /> Denied in {left} s</span>
-            <Button className="ml-auto" onClick={() => answer('ten_minutes')}>Allow 10 min</Button>
-            <Button onClick={() => answer('once')}>Allow once</Button>
+            {cur.kind === 'reveal' && <Button className="ml-auto" onClick={() => answer('ten_minutes')}>Allow 10 min</Button>}
+            <Button className={cur.kind === 'change' ? 'ml-auto' : undefined} onClick={() => answer('once')}>Allow once</Button>
             <Button variant="primary" autoFocus onClick={() => answer('deny')}>Deny</Button>
           </div>
         </div>

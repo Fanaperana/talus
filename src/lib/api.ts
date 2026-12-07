@@ -14,9 +14,13 @@ export interface Entry {
   id: string; title: string; site: string; login: string; email: string; url: string; notes: string;
   tags: string[]; fields: Field[]; recipe: Recipe; counter: number;
   created_at: string; updated_at: string; password_changed_at: string; last_used: string | null;
-  /** Still using a password imported from another manager. */
+  /** Still using an old password (imported, or from before a key recovery). */
   imported: boolean;
+  /** Earlier passwords, newest first. */
+  history: PastPassword[];
 }
+
+export interface PastPassword { site: string; login: string; counter: number; recipe: Recipe; was_imported: boolean; until: string; reason: 'rotate' | 'edit' | 'restore' | string; by: string }
 
 export interface EntrySummary {
   id: string; title: string; site: string; login: string; email: string; url: string; tags: string[];
@@ -29,15 +33,15 @@ export interface EntryPatch {
   tags?: string[]; fields?: Field[]; recipe?: Recipe;
 }
 
-export interface Settings { auto_lock_min: number; clipboard_clear_s: number; default_recipe: Recipe; mcp_enabled: boolean; mcp_port: number }
+export interface Settings { auto_lock_min: number; clipboard_clear_s: number; default_recipe: Recipe; mcp_enabled: boolean; mcp_port: number; backup_dir: string | null }
 export interface Scope { copy: boolean; reveal: boolean; write: boolean; tags_any: string[] }
-export interface TokenInfo { id: string; name: string; scope: Scope; scope_text: string; created_at: string; last_used: string | null; revoked: boolean }
+export interface TokenInfo { id: string; name: string; scope: Scope; scope_text: string; created_at: string; last_used: string | null; revoked: boolean; expires_at: string | null; expired: boolean }
 export interface AuditEvent { at: string; actor: string; action: string; target: string | null; error: string | null }
 export interface Status { exists: boolean; unlocked: boolean; dir: string; vault_id: string | null; created_at: string | null }
 export interface McpStatus { running: boolean; port: number; error: string | null }
 export interface ImportPreview { rows: { title: string; site: string; login: string }[]; without_password: number }
 export interface ImportResult { added: number; duplicates: number; skipped: number }
-export interface ApprovalEvent { id: string; token_name: string; entry_title: string; what: string; expires_in_s: number }
+export interface ApprovalEvent { id: string; kind: 'reveal' | 'change'; token_name: string; entry_title: string; what: string; expires_in_s: number }
 
 /** Typed wrappers of every Tauri command. */
 export const api = {
@@ -63,7 +67,7 @@ export const api = {
   getSettings: () => invoke<Settings>('get_settings'),
   setSettings: (settings: Settings) => invoke<void>('set_settings', { settings }),
   listTokens: () => invoke<TokenInfo[]>('list_tokens'),
-  createToken: (name: string, scope: Scope) => invoke<{ info: TokenInfo; secret: string }>('create_token', { name, scope }),
+  createToken: (name: string, scope: Scope, expiresDays: number | null) => invoke<{ info: TokenInfo; secret: string }>('create_token', { name, scope, expiresDays }),
   revokeToken: (id: string) => invoke<void>('revoke_token', { id }),
   auditLog: (limit: number) => invoke<AuditEvent[]>('audit_log', { limit }),
   mcpStatus: () => invoke<McpStatus>('mcp_status'),
@@ -73,6 +77,13 @@ export const api = {
   importCommit: (csv: string) => invoke<ImportResult>('import_commit', { csv }),
   copyRebuilt: (id: string) => invoke<number>('copy_rebuilt', { id }),
   switchToRebuilt: (id: string) => invoke<Entry>('switch_to_rebuilt', { id }),
+  copyPrevious: (id: string, index: number) => invoke<number>('copy_previous', { id, index }),
+  restorePassword: (id: string, index: number) => invoke<Entry>('restore_password', { id, index }),
+  forgetHistory: (id: string) => invoke<Entry>('forget_history', { id }),
+  backupStatus: () => invoke<{ folder: string; custom: boolean; last: string | null }>('backup_status'),
+  backupNow: () => invoke<string>('backup_now'),
+  restoreBackup: (path: string) => invoke<void>('restore_backup', { path }),
+  recoverKeys: (current: string, next: string) => invoke<string>('recover_keys', { current, new: next }),
   answerApproval: (id: string, answer: 'deny' | 'once' | 'ten_minutes') => invoke<boolean>('answer_approval', { id, answer }),
 };
 

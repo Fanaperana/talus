@@ -1,7 +1,7 @@
 import { Bot, Check, Copy, KeyRound, Plug, Plus, ShieldAlert, ShieldOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PageFrame } from '@/components/shell';
-import { Button, Dialog, Empty, Field, Input, Pill, SectionLabel, Switch, TagPill } from '@/components/ui';
+import { Button, Dialog, Empty, Field, Input, Pill, SectionLabel, Select, Switch, TagPill } from '@/components/ui';
 import { api, type McpStatus, type Scope, type Settings, type TokenInfo } from '@/lib/api';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
@@ -24,13 +24,14 @@ function NewToken({ open, onOpenChange, port, onDone }: { open: boolean; onOpenC
   const [name, setName] = useState('Claude Code');
   const [scope, setScope] = useState<Scope>({ copy: true, reveal: false, write: false, tags_any: [] });
   const [tags, setTags] = useState('');
+  const [days, setDays] = useState('30');
   const [secret, setSecret] = useState('');
   useEffect(() => {
     if (open) setSecret('');
   }, [open]);
   const create = async () => {
     try {
-      const t = await api.createToken(name, { ...scope, tags_any: tags.split(',').map((x) => x.trim()).filter(Boolean) });
+      const t = await api.createToken(name, { ...scope, tags_any: tags.split(',').map((x) => x.trim()).filter(Boolean) }, days === 'never' ? null : Number(days));
       setSecret(t.secret);
       onDone();
     } catch (e) {
@@ -57,8 +58,17 @@ function NewToken({ open, onOpenChange, port, onDone }: { open: boolean; onOpenC
           <div>
             {row('copy', 'Copy passwords', 'Put a password on your clipboard. The agent never sees it.')}
             {row('reveal', 'Reveal with approval', 'Ask to see a password or secret field. You approve each time in Talus.')}
-            {row('write', 'Edit entries', 'Add, edit and rotate entries. Never settings or tokens.')}
+            {row('write', 'Edit entries', 'Add and edit entries. Changing a password (rotate, new site or login) asks you first.')}
           </div>
+          <Field label="Expires" hint="The token sits in the agent's config file in plain text. A short life limits what a copied token can do.">
+            <Select value={days} onChange={(e) => setDays(e.target.value)} className="w-40" aria-label="Expires">
+              <option value="7">In 7 days</option>
+              <option value="30">In 30 days</option>
+              <option value="90">In 90 days</option>
+              <option value="365">In a year</option>
+              <option value="never">Never</option>
+            </Select>
+          </Field>
           <Field label="Limit to tags" hint="Comma separated. Entries without these tags do not exist for the agent. Empty: all entries.">
             <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="work, dev" aria-label="Limit to tags" />
           </Field>
@@ -128,6 +138,7 @@ export function Agents() {
                   <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground" title={t.scope_text}>{t.scope_text}</span>
                   {t.scope.tags_any.map((x) => <TagPill key={x} tag={x} />)}
                   <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-faint">{t.last_used ? relative(t.last_used) : 'Never used'}</span>
+                  {!t.revoked && (t.expired ? <Pill tone="red">Expired</Pill> : t.expires_at ? <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground" title={t.expires_at}>expires {relative(t.expires_at)}</span> : <Pill tone="amber" title="Never expires">No expiry</Pill>)}
                   {t.revoked ? <Pill>Revoked</Pill> : (
                     <Button variant="danger" size="sm" onClick={async () => { await api.revokeToken(t.id); refresh(); toast(`${t.name} revoked`); }}><ShieldOff /> Revoke</Button>
                   )}

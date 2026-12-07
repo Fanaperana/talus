@@ -101,9 +101,12 @@ async fn unlock(s: S<'_>, phrase: String, kit: Option<String>) -> R<()> {
     let v =
         blocking(move || Vault::unlock(&sh.dir, &phrase, &sh.store, kit.as_deref()).map_err(msg))
             .await?;
-    *s.vault.write().expect("lock") = Some(Arc::new(v));
+    let v = Arc::new(v);
+    *s.vault.write().expect("lock") = Some(v.clone());
     s.touch();
     state::sync_mcp(s.inner());
+    let sh = s.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || sh.auto_backup(&v));
     Ok(())
 }
 
@@ -299,6 +302,91 @@ fn switch_to_rebuilt(s: S<'_>, id: String) -> R<Entry> {
     )
 }
 
+/// Copy an earlier password (to sign in before changing it back), cleared like any secret.
+#[tauri::command]
+fn copy_previous(s: S<'_>, id: String, index: usize) -> R<u32> {
+    let v = open(&s)?;
+    let pw = entries::previous(&v, &id, index).map_err(msg)?;
+    v.audit(&Actor::User, "entry.copy_previous", Some(&id), None);
+    s.inner().copy_secret(&pw, s.clipboard_secs())
+}
+
+#[tauri::command]
+fn restore_password(s: S<'_>, id: String, index: usize) -> R<Entry> {
+    entry_of(
+        change::apply(
+            &*open(&s)?,
+            &Actor::User,
+            None,
+            Change::RestorePassword { id, index },
+        )
+        .map_err(msg)?,
+    )
+}
+
+#[tauri::command]
+fn forget_history(s: S<'_>, id: String) -> R<Entry> {
+    entry_of(
+        change::apply(
+            &*open(&s)?,
+            &Actor::User,
+            None,
+            Change::ForgetHistory { id },
+        )
+        .map_err(msg)?,
+    )
+}
+
+#[derive(Serialize)]
+struct BackupStatus {
+    folder: String,
+    custom: bool,
+    last: Option<String>,
+}
+
+#[tauri::command]
+fn backup_status(s: S<'_>) -> R<BackupStatus> {
+    let v = open(&s)?;
+    Ok(BackupStatus {
+        folder: talus_core::backup::folder(&v).display().to_string(),
+        custom: v.read(|b| b.settings.backup_dir.is_some()),
+        last: v.read(|b| b.last_backup.clone()),
+    })
+}
+
+/// Back up now to the backup folder. Returns the new file's path.
+#[tauri::command]
+async fn backup_now(s: S<'_>) -> R<String> {
+    let v = open(&s)?;
+    blocking(move || {
+        let dir = talus_core::backup::folder(&v);
+        let p = talus_core::backup::backup_to(&v, &dir).map_err(msg)?;
+        v.audit(&Actor::User, "vault.backup", None, None);
+        Ok(p.display().to_string())
+    })
+    .await
+}
+
+/// Replace the vault with a backup file. Locks first; the current vault is kept next to it.
+#[tauri::command]
+async fn restore_backup(s: S<'_>, path: String) -> R<()> {
+    s.lock("restore");
+    let dir = s.dir.clone();
+    blocking(move || talus_core::backup::restore(&dir, std::path::Path::new(&path)).map_err(msg))
+        .await
+}
+
+/// Recover from a suspected compromise. Returns the new recovery kit.
+#[tauri::command]
+async fn recover_keys(s: S<'_>, current: String, new: String) -> R<String> {
+    let v = open(&s)?;
+    let sh = s.inner().clone();
+    let kit = blocking(move || v.rekey(&current, &new, &sh.store).map_err(msg)).await?;
+    // "Allow for 10 minutes" grants belonged to the old tokens.
+    s.lock_grants();
+    Ok(kit)
+}
+
 #[tauri::command]
 fn get_settings(s: S<'_>) -> R<Settings> {
     Ok(open(&s)?.read(|b| b.settings.clone()))
@@ -329,12 +417,16 @@ struct NewToken {
 }
 
 #[tauri::command]
-fn create_token(s: S<'_>, name: String, scope: Scope) -> R<NewToken> {
+fn create_token(s: S<'_>, name: String, scope: Scope, expires_days: Option<u32>) -> R<NewToken> {
     match change::apply(
         &*open(&s)?,
         &Actor::User,
         None,
-        Change::CreateToken { name, scope },
+        Change::CreateToken {
+            name,
+            scope,
+            expires_days,
+        },
     )
     .map_err(msg)?
     {
@@ -411,6 +503,7 @@ pub fn run() {
     ));
     builder
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let shared = Shared::new(vault_dir(app));
             let _ = shared.app.set(app.handle().clone());
@@ -452,6 +545,13 @@ pub fn run() {
             import_commit,
             copy_rebuilt,
             switch_to_rebuilt,
+            copy_previous,
+            restore_password,
+            forget_history,
+            backup_status,
+            backup_now,
+            restore_backup,
+            recover_keys,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Talus");

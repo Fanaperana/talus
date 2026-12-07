@@ -1,4 +1,5 @@
-import { FileUp, FolderOpen, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { FileUp, FolderOpen, KeyRound, Lock, ShieldCheck, Siren } from 'lucide-react';
+import { Backups, RecoverDialog } from './safety';
 import { useEffect, useState } from 'react';
 import { RecipeEditor } from '@/components/recipe';
 import { PageFrame } from '@/components/shell';
@@ -8,10 +9,10 @@ import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { message } from '@/lib/utils';
 
-function Row({ title, text, children }: { title: string; text: string; children: React.ReactNode }) {
+function Row({ title, text, children }: { title: string; text: string; children: React.ReactNode }): React.ReactNode {
   return (
-    <div className="flex items-center gap-4 border-b border-border py-2.5 last:border-b-0">
-      <div className="min-w-0 flex-1"><div className="text-[13px] font-medium">{title}</div><div className="text-[12px] text-muted-foreground">{text}</div></div>
+    <div className="flex items-center gap-2 border-b border-border py-2.5 last:border-b-0">
+      <div className="mr-2 min-w-0 flex-1"><div className="text-[13px] font-medium">{title}</div><div className="text-[12px] text-muted-foreground">{text}</div></div>
       {children}
     </div>
   );
@@ -28,6 +29,7 @@ export function Settings({ onImport }: { onImport(): void }) {
   const [next, setNext] = useState('');
   const [kit, setKit] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recoverOpen, setRecoverOpen] = useState(false);
   useEffect(() => {
     void api.getSettings().then(setS);
     void api.status().then(setStatus);
@@ -75,6 +77,13 @@ export function Settings({ onImport }: { onImport(): void }) {
           <Row title="Vault folder" text={status?.dir ?? ''}>
             <FolderOpen className="size-4 text-faint" />
           </Row>
+          <div className="mt-5"><SectionLabel>Backups</SectionLabel></div>
+          <Backups settings={s} onSettings={(n) => void save(n)} row={Row} />
+
+          <div className="mt-5"><SectionLabel>Danger zone</SectionLabel></div>
+          <Row title="Recover from a compromise" text="New phrase, device key, data key and seed. All agent tokens are revoked. Logins keep working until you switch each site.">
+            <Button variant="danger" onClick={() => setRecoverOpen(true)}><Siren /> Recover…</Button>
+          </Row>
           <Row title="Lock now" text="Forget the keys in memory. Ctrl+L does the same.">
             <Button onClick={() => void api.lock()}><Lock /> Lock</Button>
           </Row>
@@ -102,6 +111,7 @@ export function Settings({ onImport }: { onImport(): void }) {
           <div className="flex justify-end"><Button type="submit" variant="primary" disabled={busy || !phrase || next.trim().split(/\s+/).length < 6}>{busy ? 'Changing…' : 'Change phrase'}</Button></div>
         </form>
       </Dialog>
+      <RecoverDialog open={recoverOpen} onOpenChange={setRecoverOpen} />
     </PageFrame>
   );
 }

@@ -32,7 +32,8 @@ struct VaultFile {
 pub struct Vault {
     path: PathBuf,
     file: Mutex<VaultFile>,
-    dek: Key,
+    /// Behind a lock because recovering from a compromise replaces it.
+    dek: Mutex<Key>,
     body: Mutex<Body>,
 }
 
@@ -94,6 +95,12 @@ fn write_file(path: &Path, f: &VaultFile) -> Result<()> {
     Ok(())
 }
 
+/// Id and creation date of a vault file, without opening it (to check a backup before restoring).
+pub fn inspect(path: &Path) -> Result<(String, String)> {
+    let f = read_file(path)?;
+    Ok((f.id, f.created_at))
+}
+
 pub fn exists(dir: &Path) -> bool {
     dir.join(FILE_NAME).is_file()
 }
@@ -122,6 +129,7 @@ impl Vault {
             tokens: Vec::new(),
             audit: Vec::new(),
             settings: Settings::default(),
+            last_backup: None,
         };
         let file = VaultFile {
             format: FORMAT,
@@ -139,7 +147,7 @@ impl Vault {
         let v = Vault {
             path,
             file: Mutex::new(file),
-            dek,
+            dek: Mutex::new(dek),
             body: Mutex::new(body),
         };
         if let Err(e) = v.save() {
@@ -187,7 +195,7 @@ impl Vault {
         let v = Vault {
             path,
             file: Mutex::new(file),
-            dek,
+            dek: Mutex::new(dek),
             body: Mutex::new(body),
         };
         v.audit(
@@ -221,7 +229,7 @@ impl Vault {
         let mut file = self.file.lock().expect("lock");
         let plain = Zeroizing::new(serde_json::to_vec(body)?);
         let mut next = file.clone();
-        next.body = crypto::seal(&self.dek, &plain, &body_aad(&next.id));
+        next.body = crypto::seal(&self.dek.lock().expect("lock"), &plain, &body_aad(&next.id));
         write_file(&self.path, &next)?;
         *file = next;
         Ok(())
@@ -278,7 +286,11 @@ impl Vault {
         let id = self.id();
         let device = store.get(&id)?.ok_or(Error::NoDeviceKey)?;
         let kdf = KdfParams::new_default_or_test(&self.file.lock().expect("lock").kdf);
-        let wrapped = crypto::seal(&kek(&kdf, new, &device)?, &self.dek.0, &dek_aad(&id));
+        let wrapped = crypto::seal(
+            &kek(&kdf, new, &device)?,
+            &self.dek.lock().expect("lock").0,
+            &dek_aad(&id),
+        );
         {
             let mut file = self.file.lock().expect("lock");
             file.kdf = kdf;
@@ -298,7 +310,66 @@ impl Vault {
     }
 
     pub(crate) fn token_key(&self) -> Key {
-        self.dek.derive("talus/token/v1")
+        self.dek.lock().expect("lock").derive("talus/token/v1")
+    }
+
+    /// The vault file on disk (already encrypted; backups copy it as it is).
+    pub fn file_path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Recover from a suspected compromise: a new phrase, a new device key, a new data key and a new
+    /// seed. Every entry keeps working through its current password (kept as an old password until
+    /// the user switches each site), and every agent token is revoked. Returns the new recovery kit.
+    ///
+    /// The vault gets a new id, so the new device key is stored under a new name and the old key is
+    /// removed only after the new file is written: a crash at any point leaves a file whose key exists.
+    pub fn rekey(&self, current: &str, new: &str, store: &dyn DeviceStore) -> Result<String> {
+        check_phrase(new)?;
+        if normalize_phrase(current) == normalize_phrase(new) {
+            return Err(Error::Invalid(
+                "choose a new phrase: the old one may be known".into(),
+            ));
+        }
+        self.verify_phrase(current, store)?;
+        let old_id = self.id();
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let device: Zeroizing<[u8; DEVICE_KEY_LEN]> = Zeroizing::new(crypto::random_bytes());
+        let dek = Key::random();
+        let kdf = KdfParams::new_default_or_test(&self.file.lock().expect("lock").kdf);
+        let wrapped = crypto::seal(&kek(&kdf, new, &device)?, &dek.0, &dek_aad(&new_id));
+
+        let mut body = self.body.lock().expect("lock");
+        let before = Zeroizing::new(serde_json::to_vec(&*body)?);
+        let restore = |body: &mut Body| -> Result<()> {
+            *body = serde_json::from_slice(&before)
+                .map_err(|e| Error::Corrupt(format!("rollback: {e}")))?;
+            Ok(())
+        };
+        crate::change::reseed(&mut body)?;
+        let plain = Zeroizing::new(serde_json::to_vec(&*body)?);
+        let mut file = self.file.lock().expect("lock");
+        let mut next = file.clone();
+        next.id.clone_from(&new_id);
+        next.kdf = kdf;
+        next.wrapped = wrapped;
+        next.body = crypto::seal(&dek, &plain, &body_aad(&new_id));
+        if let Err(e) = store.put(&new_id, &device) {
+            restore(&mut body)?;
+            return Err(e);
+        }
+        if let Err(e) = write_file(&self.path, &next) {
+            let _ = store.delete(&new_id);
+            restore(&mut body)?;
+            return Err(e);
+        }
+        *file = next;
+        *self.dek.lock().expect("lock") = dek;
+        drop(file);
+        drop(body);
+        let _ = store.delete(&old_id);
+        self.audit(&Actor::User, "vault.rekey", None, None);
+        Ok(device::encode(&device))
     }
 }
 

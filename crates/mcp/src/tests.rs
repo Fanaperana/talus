@@ -98,6 +98,7 @@ fn token(v: &Vault, scope: Scope) -> String {
         Change::CreateToken {
             name: "claude".into(),
             scope,
+            expires_days: None,
         },
     )
     .unwrap()
@@ -362,4 +363,48 @@ async fn generate_passphrase_tool() {
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["passphrase"].as_str().unwrap().split(' ').count(), 7);
     assert_eq!(v["rolls"].as_array().unwrap().len(), 7);
+}
+
+#[tokio::test]
+async fn password_changes_by_agents_need_approval() {
+    let f = fixture(false);
+    let t = token(
+        &f.vault,
+        Scope {
+            write: true,
+            ..Default::default()
+        },
+    );
+    let before = entries::password(&f.vault, &f.work_id).unwrap();
+    let (err, text) = tool(&f, &t, "rotate_password", json!({ "id": f.work_id })).await;
+    assert!(err && text.contains("did not approve"), "{text}");
+    let (err, _) = tool(
+        &f,
+        &t,
+        "update_entry",
+        json!({ "id": f.work_id, "login": "someone" }),
+    )
+    .await;
+    assert!(err);
+    assert_eq!(
+        entries::password(&f.vault, &f.work_id).unwrap(),
+        before,
+        "nothing changed"
+    );
+    // Details-only edits do not ask.
+    let (err, text) = tool(
+        &f,
+        &t,
+        "update_entry",
+        json!({ "id": f.work_id, "notes": "hello", "site": "JIRA.example.com" }),
+    )
+    .await;
+    assert!(!err, "{text}");
+    assert_eq!(
+        *f.host.asked.lock().unwrap(),
+        [
+            "give it a new password (rotate)",
+            "change its password (new login)"
+        ]
+    );
 }

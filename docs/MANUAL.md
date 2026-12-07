@@ -14,6 +14,9 @@ secret seed whenever you copy it. This manual walks through every screen.
 - [9. Settings](#9-settings)
 - [10. Move to a new computer](#10-move-to-a-new-computer)
 - [11. Import from Google Passwords](#11-import-from-google-passwords)
+- [12. Undo a password change](#12-undo-a-password-change)
+- [13. Backups](#13-backups)
+- [14. Recover from a compromise](#14-recover-from-a-compromise)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Questions](#questions)
 
@@ -76,7 +79,7 @@ Click an entry to open the side preview:
 ### Rotating a password
 
 **New password…** bumps the entry's version, which gives a completely new password from the same recipe. Copy it and
-change the password on the site straight away: the old one is no longer rebuilt.
+change the password on the site straight away. The old one stays under **Earlier passwords** (see section 12).
 
 ## 4. Add or edit an entry
 
@@ -119,7 +122,10 @@ Talus can serve AI agents such as Claude Code through the Model Context Protocol
    - **Always:** search entries, read site, login, email, URL, notes, tags and non-secret fields, generate passphrases.
    - **Copy passwords:** put a password on *your* clipboard. The agent only learns "copied".
    - **Reveal with approval:** ask to see a password or secret field. You approve each time.
-   - **Edit entries:** add, edit and rotate entries. Never settings or tokens.
+   - **Edit entries:** add and edit entries. Never settings or tokens. Changing a password (rotate, or a new site,
+     login or recipe) asks you first, and can be undone.
+   - **Expires:** 7, 30 (default), 90 or 365 days, or never. The token sits in the agent's config file in plain text,
+     so a short life limits what a copied token can do.
    - **Limit to tags:** entries without these tags do not exist for the agent.
 3. The token is shown once, inside a ready command:
 
@@ -130,6 +136,15 @@ Talus can serve AI agents such as Claude Code through the Model Context Protocol
 4. **Revoke** a token at any time. A locked vault answers every agent like a bad token.
 
 ## 7. Approving an agent
+
+There are two kinds of request. **Reveal** asks to see a password or secret field. **Change** asks to rotate a
+password, or to edit an entry's site, login or recipe (which changes its password).
+
+![An agent asks to rotate the GitHub password](screenshots/approval-change.png)
+
+For a change, only **Allow once** and **Deny** are offered: there is no 10-minute grant for password changes. If you
+allow one by mistake, undo it under **Earlier passwords**.
+
 
 ![Approval dialog: Claude Code asks for the Card PIN of Nordbank](screenshots/approval.png)
 
@@ -209,6 +224,49 @@ When you next use a site:
 
 Only confirm once the site has accepted the new password. **New password…** (rotate) on an imported entry also erases
 the imported password, so use it only when you are changing the password on the site.
+
+## 12. Undo a password change
+
+![GitHub entry with one earlier password and Restore](screenshots/earlier-passwords.png)
+
+Every entry keeps its last 10 passwords under **Earlier passwords**, with what replaced each one (a new password, an
+edit, a restore) and who did it (you or an agent).
+
+- **Copy** an earlier password, for example to sign in to a site that still has it.
+- **Restore…** makes it current again. The password it replaces moves to the list, so a restore can be undone too.
+- **Forget all** erases the list for that entry.
+
+An imported password that gets rotated is kept here too, so nothing you imported can be lost by a rotation.
+
+## 13. Backups
+
+![Settings: backups status, folder, back up now, restore, and the danger zone](screenshots/backups.png)
+
+Talus copies the encrypted vault file once a day while it is open, and keeps the newest 10 copies. A backup is as
+safe as the vault: it needs your phrase and device key to open.
+
+- **Backup folder:** by default a `backups` folder next to the vault. Choose a USB drive or a synced folder
+  (OneDrive, Dropbox) so a dead disk does not take both.
+- **Back up now** writes one immediately. The pill turns amber after 7 days without a backup, red if there is none.
+- **Restore…** puts a backup in place of the vault. Talus locks; the current vault is kept next to it as
+  `vault.talus.before-restore-<time>`, never deleted. Unlock with the phrase the backup was made with.
+- On a new computer, **Restore a backup…** on the first screen does the same, then asks for the recovery kit once.
+
+If an automatic backup fails (for example the USB drive is unplugged), Talus tells you.
+
+## 14. Recover from a compromise
+
+![Recover from a compromise: current phrase, new phrase, confirmation](screenshots/recover.png)
+
+Use **Settings → Danger zone → Recover…** if malware may have run on this computer, or someone may have seen your
+phrase or recovery kit.
+
+1. Type your current phrase, and a new one (**Roll 7 words** makes one). Write the new phrase down and tick the box.
+2. Press **Replace all keys**. Talus makes a new device key, data key and seed, revokes every agent token, and shows
+   your **new recovery kit**. Write it down; the old phrase and old kit stop working.
+3. Every entry moves to **To switch**. Logins keep working with their current passwords. Switch each site when you
+   can (section 11 explains the switch): the new passwords come from the new seed, which the attacker never saw.
+4. Delete old backups (they still open with the old phrase and kit), and make a new one.
 
 ## Keyboard shortcuts
 

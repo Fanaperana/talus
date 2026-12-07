@@ -48,6 +48,38 @@ pub struct Entry {
     /// For the UI only: true while `legacy` holds an imported password.
     #[serde(default, skip_deserializing)]
     pub imported: bool,
+    /// Earlier passwords, newest first (at most 10), so a rotation or an edit can be undone.
+    #[serde(default)]
+    pub history: Vec<PastPassword>,
+}
+
+/// What an entry's password was before a change: the inputs that rebuild it, or the old imported one.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PastPassword {
+    pub site: String,
+    pub login: String,
+    pub counter: u32,
+    pub recipe: Recipe,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy: Option<String>,
+    /// For the UI only: this one was an imported (or pre-recovery) password.
+    #[serde(default, skip_deserializing)]
+    pub was_imported: bool,
+    /// When it stopped being the current password.
+    pub until: String,
+    /// "rotate", "edit", "restore" or "recover".
+    pub reason: String,
+    /// Who made the change: "you" or "agent:<name>".
+    pub by: String,
+}
+
+impl PastPassword {
+    pub(crate) fn wipe(&mut self) {
+        if let Some(l) = self.legacy.as_mut() {
+            l.zeroize();
+        }
+        self.legacy = None;
+    }
 }
 
 impl Entry {
@@ -59,12 +91,19 @@ impl Entry {
             l.zeroize();
         }
         e.legacy = None;
+        for h in &mut e.history {
+            h.was_imported = h.legacy.is_some();
+            h.wipe();
+        }
         e
     }
 
     fn wipe(&mut self) {
         if let Some(l) = self.legacy.as_mut() {
             l.zeroize();
+        }
+        for h in &mut self.history {
+            h.wipe();
         }
         for s in [
             &mut self.title,
@@ -147,6 +186,9 @@ pub struct Token {
     pub last_used: Option<String>,
     #[serde(default)]
     pub revoked: bool,
+    /// RFC 3339 UTC; after this the token stops working. `None`: never expires.
+    #[serde(default)]
+    pub expires_at: Option<String>,
 }
 
 /// A token as the UI sees it (no hash).
@@ -159,6 +201,9 @@ pub struct TokenInfo {
     pub created_at: String,
     pub last_used: Option<String>,
     pub revoked: bool,
+    pub expires_at: Option<String>,
+    /// Past its expiry date.
+    pub expired: bool,
 }
 
 impl From<&Token> for TokenInfo {
@@ -171,7 +216,18 @@ impl From<&Token> for TokenInfo {
             created_at: t.created_at.clone(),
             last_used: t.last_used.clone(),
             revoked: t.revoked,
+            expires_at: t.expires_at.clone(),
+            expired: t.is_expired(),
         }
+    }
+}
+
+impl Token {
+    /// RFC 3339 UTC strings of the same shape compare in time order.
+    pub fn is_expired(&self) -> bool {
+        self.expires_at
+            .as_deref()
+            .is_some_and(|e| e <= crate::now().as_str())
     }
 }
 
@@ -210,6 +266,9 @@ pub struct Settings {
     pub default_recipe: Recipe,
     pub mcp_enabled: bool,
     pub mcp_port: u16,
+    /// Where automatic backups go. `None`: a `backups` folder next to the vault.
+    #[serde(default)]
+    pub backup_dir: Option<String>,
 }
 
 impl Default for Settings {
@@ -220,6 +279,7 @@ impl Default for Settings {
             default_recipe: Recipe::default(),
             mcp_enabled: false,
             mcp_port: 47851,
+            backup_dir: None,
         }
     }
 }
@@ -258,6 +318,9 @@ pub struct Body {
     pub audit: Vec<AuditEvent>,
     #[serde(default)]
     pub settings: Settings,
+    /// When the last backup was written.
+    #[serde(default)]
+    pub last_backup: Option<String>,
 }
 
 impl Drop for Body {

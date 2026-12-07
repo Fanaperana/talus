@@ -25,6 +25,7 @@ talus-core = { path = "../crates/core" }
 talus-mcp = { path = "../crates/mcp" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["rt", "time"] }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"

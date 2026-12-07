@@ -1,4 +1,4 @@
-import { ArrowRightLeft, AtSign, CalendarClock, Copy, Eye, EyeOff, Globe, Hash, KeyRound, Link, ListPlus, NotebookText, Pencil, Plus, RotateCw, ShieldCheck, Trash2, Type, User } from 'lucide-react';
+import { ArrowRightLeft, AtSign, History, Undo2, CalendarClock, Copy, Eye, EyeOff, Globe, Hash, KeyRound, Link, ListPlus, NotebookText, Pencil, Plus, RotateCw, ShieldCheck, Trash2, Type, User } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataTable, PeekPanel, type Column } from '@/components/data-table';
@@ -20,10 +20,12 @@ function Avatar({ title }: { title: string }) {
   return <span className={cn('flex size-5 shrink-0 items-center justify-center rounded font-heading text-[11px] font-bold uppercase', tones[Math.abs(h) % tones.length])}>{title.slice(0, 1) || '?'}</span>;
 }
 
+const REASON: Record<string, string> = { rotate: 'replaced by a new one', edit: 'changed by an edit', restore: 'replaced by a restore' };
+
 const columns: Column<EntrySummary>[] = [
   { id: 'title', label: 'Name', icon: <Type />, width: 'minmax(220px,1fr)', render: (r) => <><Avatar title={r.title} /><span className="truncate">{r.title}</span>{r.title !== r.site && <span className="truncate text-[12px] text-faint">{r.site}</span>}</> },
   { id: 'login', label: 'Login', icon: <User />, width: '180px', wide: true, render: (r) => <span className="truncate text-muted-foreground">{r.login || r.email || '—'}</span> },
-  { id: 'strength', label: 'Password', icon: <ShieldCheck />, width: '130px', render: (r) => { if (r.imported) return <Pill tone="amber" icon={ArrowRightLeft} title="Imported password: switch it to a Talus password">Imported</Pill>; const s = strength(r.bits); return <Pill tone={s.tone} title={bitsText(r.bits)}>{s.label}</Pill>; } },
+  { id: 'strength', label: 'Password', icon: <ShieldCheck />, width: '130px', render: (r) => { if (r.imported) return <Pill tone="amber" icon={ArrowRightLeft} title="Still uses its old password: switch it to a Talus password">To switch</Pill>; const s = strength(r.bits); return <Pill tone={s.tone} title={bitsText(r.bits)}>{s.label}</Pill>; } },
   { id: 'tags', label: 'Tags', icon: <Hash />, width: '170px', wide: true, render: (r) => r.tags.map((t) => <TagPill key={t} tag={t} />) },
   { id: 'used', label: 'Last used', icon: <CalendarClock />, width: '110px', wide: true, render: (r) => <span className="tabular-nums text-muted-foreground">{r.last_used ? relative(r.last_used) : 'Never'}</span> },
 ];
@@ -45,6 +47,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [restoring, setRestoring] = useState<number | null>(null);
 
   useEffect(() => {
     api.getEntry(id).then(setE, () => onGone());
@@ -94,7 +97,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         {e.imported && (
           <div className="flex items-center gap-2.5 rounded-lg bg-amber-soft px-3 py-2 text-[12.5px] text-amber">
             <ArrowRightLeft className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1">Imported password. Talus keeps it until you switch this site to a Talus password.</span>
+            <span className="min-w-0 flex-1">This entry still uses its old password (imported, or from before a key recovery). Talus keeps it until you switch the site.</span>
             <Button size="sm" onClick={() => setSwitching(true)}>Switch…</Button>
           </div>
         )}
@@ -110,12 +113,12 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
             <Button variant="primary" onClick={() => void copyPw()}><Copy /> Copy</Button>
           </div>
           <div className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
-            {e.imported ? <span>Imported password · after the switch: {recipeText(e.recipe)}</span> : <><span>{recipeText(e.recipe)}</span><span>·</span><span className="tabular-nums">{bitsText(bits)}</span></>}
+            {e.imported ? <span>Old password · after the switch: {recipeText(e.recipe)}</span> : <><span>{recipeText(e.recipe)}</span><span>·</span><span className="tabular-nums">{bitsText(bits)}</span></>}
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          {e.imported ? <Stat icon={ArrowRightLeft} label="Imported" value="To switch" tone="text-amber" onClick={() => setSwitching(true)} /> : <Stat icon={ShieldCheck} label={st.label} value={<span className="tabular-nums">{Math.round(bits)} bits</span>} tone={toneText[st.tone]} />}
+          {e.imported ? <Stat icon={ArrowRightLeft} label="Old password" value="To switch" tone="text-amber" onClick={() => setSwitching(true)} /> : <Stat icon={ShieldCheck} label={st.label} value={<span className="tabular-nums">{Math.round(bits)} bits</span>} tone={toneText[st.tone]} />}
           <Stat icon={RotateCw} label="Version" value={e.counter + 1} />
           <Stat icon={CalendarClock} label="Changed" value={relative(e.password_changed_at)} />
         </div>
@@ -139,6 +142,24 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
             <CopyButton label={`Copy ${f.name}`} onCopy={() => api.copyField(e.id, f.name).then((s) => toast(s ? `${f.name} copied. Clears in ${s} s` : `${f.name} copied`), (err: unknown) => toast(message(err), 'error'))} />
           </Prop>
         ))}
+        {e.history.length > 0 && (
+          <>
+            <SectionLabel right={<button className="text-[11.5px] text-faint hover:text-red" onClick={() => api.forgetHistory(e.id).then(() => { refresh(); toast('Earlier passwords erased'); }, (err: unknown) => toast(message(err), 'error'))}>Forget all</button>}>Earlier passwords</SectionLabel>
+            <div className="overflow-hidden rounded-lg border border-border">
+              {e.history.map((h, i) => (
+                <div key={i} className="flex h-8 items-center gap-2 border-b border-border px-2.5 text-[12.5px] last:border-b-0">
+                  <History className="size-3.5 shrink-0 text-faint" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {h.was_imported ? 'Old password' : `Version ${h.counter + 1}`}
+                    <span className="text-muted-foreground"> · {REASON[h.reason] ?? h.reason} by {h.by.startsWith('agent:') ? h.by.slice(6) : 'you'} · {relative(h.until)}</span>
+                  </span>
+                  <CopyButton label="Copy this earlier password" onCopy={() => api.copyPrevious(e.id, i).then((s) => toast(`Earlier password copied. Clears in ${s} s`), (err: unknown) => toast(message(err), 'error'))} />
+                  <Button size="sm" variant="ghost" onClick={() => setRestoring(i)}><Undo2 /> Restore…</Button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         {e.notes && (
           <>
             <SectionLabel>Notes</SectionLabel>
@@ -147,8 +168,14 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         )}
       </div>
 
+      <Dialog open={restoring !== null} onOpenChange={(o) => !o && setRestoring(null)} title="Make this password current again?" description={<>Use this when a change was a mistake and the site still has the earlier password. The current password of <b>{e.title}</b> moves to Earlier passwords, so you can undo this too.</>}>
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => setRestoring(null)}>Cancel</Button>
+          <Button variant="primary" onClick={async () => { if (restoring === null) return; try { await api.restorePassword(e.id, restoring); setRestoring(null); refresh(); toast('Earlier password restored'); } catch (err) { toast(message(err), 'error'); } }}><Undo2 /> Restore</Button>
+        </div>
+      </Dialog>
       <SwitchDialog entry={e} open={switching} onOpenChange={setSwitching} onDone={refresh} />
-      <Dialog open={confirmRotate} onOpenChange={setConfirmRotate} title="Make a new password?" description={<>The current password for <b>{e.title}</b> stops being rebuilt. Change it on the site right after, using the new one.</>}>
+      <Dialog open={confirmRotate} onOpenChange={setConfirmRotate} title="Make a new password?" description={<>Change it on the site right after, using the new one. The current password of <b>{e.title}</b> stays under Earlier passwords, so you can undo this.</>}>
         <div className="flex justify-end gap-2">
           <Button onClick={() => setConfirmRotate(false)}>Cancel</Button>
           <Button variant="primary" onClick={async () => { try { await api.rotatePassword(e.id); setConfirmRotate(false); refresh(); toast('New password ready'); } catch (err) { toast(message(err), 'error'); } }}><RotateCw /> New password</Button>

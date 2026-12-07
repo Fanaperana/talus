@@ -113,6 +113,29 @@ pub fn password(v: &Vault, id: &str) -> Result<Zeroizing<String>> {
     rebuilt(v, id)
 }
 
+/// An earlier password of an entry (index 0 = the most recent), to sign in before changing it back.
+pub fn previous(v: &Vault, id: &str, index: usize) -> Result<Zeroizing<String>> {
+    let e = get(v, id)?;
+    let h = e
+        .history
+        .get(index)
+        .ok_or_else(|| Error::NotFound("no such earlier password".into()))?;
+    if let Some(l) = &h.legacy {
+        return Ok(Zeroizing::new(l.clone()));
+    }
+    v.read(|b| {
+        rebuild::password(
+            &b.seed,
+            &Inputs {
+                site: &h.site,
+                login: &h.login,
+                counter: h.counter,
+                recipe: &h.recipe,
+            },
+        )
+    })
+}
+
 /// The rebuilt password of an entry, even while it still uses an imported one (the switch dialog shows it).
 pub fn rebuilt(v: &Vault, id: &str) -> Result<Zeroizing<String>> {
     let e = get(v, id)?;

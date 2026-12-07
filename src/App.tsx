@@ -24,6 +24,7 @@ export function App() {
       on<string>('locked', (reason) => {
         load();
         if (reason === 'idle') toast('Locked after idle time');
+        if (reason === 'restore') toast('Backup restored. Unlock it with the phrase it was made with.');
       }),
     [load, toast],
   );
@@ -49,7 +50,9 @@ function Main() {
   useEffect(() => {
     const a = on('vault-changed', refresh);
     const b = on<number>('agent-copied', (s) => toast(`An agent copied a password. Clears in ${s} s`));
-    return () => { a(); b(); };
+    const c = on<string>('backup-failed', (e) => toast(`Automatic backup failed: ${e}. Check the backup folder in Settings.`, 'error'));
+    const d = on('backup-done', refresh);
+    return () => { a(); b(); c(); d(); };
   }, [refresh, toast]);
   // Activity keeps the vault open; tell the core at most every 15 s.
   useEffect(() => {

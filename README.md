@@ -16,7 +16,7 @@ key that lives on your device. AI agents can use it over MCP without ever seeing
 ![MCP](https://img.shields.io/badge/MCP-ready-7C3AED)
 ![Platform](https://img.shields.io/badge/tested%20on-Windows%2011-0078D4?logo=windows&logoColor=white)
 ![Passwords](https://img.shields.io/badge/passwords-rebuilt%2C%20not%20stored-success)
-![Tests](https://img.shields.io/badge/tests-47%20passing-success)
+![Tests](https://img.shields.io/badge/tests-56%20passing-success)
 ![Import](https://img.shields.io/badge/import-Google%20Passwords-4285F4?logo=google&logoColor=white)
 
 <img src="docs/screenshots/entries-light.png" alt="Talus: entries list with the Nordbank entry open in the side preview" width="900" />
@@ -41,7 +41,10 @@ Talus is built against all three:
 | Stored passwords leaking | Talus makes passwords, it does not keep them. Each entry holds a *recipe* (site, login, counter, rules); the password is computed from a 256-bit seed when you copy it. (Imported passwords are the one exception, until you switch them.) |
 | Clipboard | Copied secrets are excluded from Windows clipboard history and cloud sync, and cleared after 20 s if still on the clipboard. |
 | Moving in | Import your **Google Passwords / Chrome** export. Old passwords keep working, and a *To switch* list walks you through replacing each with a rebuilt one, after which the old one is erased. |
-| AI agents | Scoped MCP tokens. Agents can read details and *copy* a password to your clipboard without seeing it. Seeing one needs your click in the app. |
+| AI agents | Scoped MCP tokens that expire (30 days by default). Agents can read details and *copy* a password to your clipboard without seeing it. Seeing a password, or changing one, needs your click in the app. |
+| Mistakes and lock-outs | Every entry keeps its last 10 passwords: any rotation or edit (yours or an agent's) can be undone in one click. |
+| Losing the vault | Encrypted backups once a day (the newest 10), to a folder you choose: a USB drive or a synced folder. |
+| A suspected compromise | **Recover from a compromise** replaces the phrase, device key, data key and seed, revokes every token, and walks you through changing each site without breaking a login. |
 
 ## Screenshots
 
@@ -148,7 +151,7 @@ docs/            brief, key design decision, user manual, screenshots
 ## Tests
 
 ```bash
-cargo test --workspace                                   # 47 tests: core 40, MCP 7
+cargo test --workspace                                   # 56 tests: core 48, MCP 8
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
@@ -157,7 +160,22 @@ The tests cover both unlock factors (wrong phrase, missing device key, wrong dev
 device, typo in the kit), tampered and future-format vault files, rollback of failed writes, no secrets in the file or
 the audit log, uniform word and character draws, property tests on recipes, and every MCP rule (bad token, foreign
 origin, locked vault, tag scopes, copy without exposure, reveal denied and approved), and the Google CSV import
-(quotes, multi-line notes, BOM, Android app logins, duplicates, bad rows, switch and rotate erasing the old password). CI runs them on Windows.
+(quotes, multi-line notes, BOM, Android app logins, duplicates, bad rows), undo (agent rotation undone, edits
+remembered, imported passwords surviving a rotation, the 10-entry cap), agent password changes needing approval,
+backups (keep 10, restore keeps the replaced vault, once-a-day auto), recovery (old phrase, old kit and old tokens stop
+working, logins keep working) and token expiry. CI runs them on Windows.
+
+## Security model
+
+| Attacker | What they get |
+| --- | --- |
+| Has a copy of `vault.talus` or a backup | Nothing usable: they need the 160-bit device key **and** your phrase (Argon2id, 64 MiB). |
+| On the network or a website | Nothing: the MCP server listens on 127.0.0.1 only and refuses browser origins other than localhost. |
+| Steals the laptop while off | Needs your Windows login for the device key, then your phrase. |
+| An AI agent, or a prompt injection in it | Only what its token allows, until it expires. No password is shown or changed without your click; changes can be undone. |
+| Malware running as you | What any password manager loses. Recover afterwards with new keys. |
+
+Talus is version 0.1 and has not had an independent security review.
 
 ## Known limits
 
@@ -167,8 +185,11 @@ origin, locked vault, tag scopes, copy without exposure, reveal denied and appro
   Imported passwords are stored, encrypted, until you switch each site; only then is the entry fully rebuilt.
 - If you lose both the device key and the recovery kit, the vault cannot be opened. That is the point, so write the
   kit down.
-- Malware running as you while the vault is unlocked can still read what you open. Talus narrows that window
-  (auto-lock, clipboard clearing, approvals) but cannot close it.
+- Malware running as you can read the device key from the Windows credential store and log your phrase, like it can
+  with any password manager. Talus narrows the window (auto-lock, clipboard clearing, approvals) and gives you
+  **Recover from a compromise** afterwards, but cannot stop it.
+- Backups made before a recovery still open with the old phrase and kit: delete them after recovering.
+- Agent tokens live in plain text in the agent's config file; expiry and narrow scopes limit what a copied one can do.
 - Not audited by a third party yet.
 
 ## License

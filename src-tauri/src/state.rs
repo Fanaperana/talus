@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use talus_core::Vault;
 use talus_core::device::KeyringStore;
-use talus_mcp::{ApprovalRequest, Host};
+use talus_mcp::{ApprovalKind, ApprovalRequest, Host};
 use tauri::{AppHandle, Emitter, Manager};
 
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -24,6 +24,8 @@ pub enum Decision {
 #[derive(Clone, Serialize)]
 pub struct ApprovalEvent {
     pub id: String,
+    /// "reveal" or "change".
+    pub kind: &'static str,
     pub token_name: String,
     pub entry_title: String,
     pub what: String,
@@ -145,6 +147,20 @@ impl Shared {
         }
     }
 
+    /// Drop every "allow for 10 minutes" grant (after a key recovery).
+    pub fn lock_grants(&self) {
+        self.grants.lock().expect("lock").clear();
+    }
+
+    /// Run the daily backup if it is due; tell the UI if it failed (for example a removed USB drive).
+    pub fn auto_backup(&self, v: &Vault) {
+        match talus_core::backup::auto(v) {
+            Ok(Some(_)) => self.emit("backup-done", ()),
+            Ok(None) => {}
+            Err(e) => self.emit("backup-failed", e.to_string()),
+        }
+    }
+
     pub fn answer(&self, id: &str, d: Decision) -> bool {
         self.approvals
             .lock()
@@ -186,7 +202,7 @@ impl Host for McpHost {
             .grants
             .lock()
             .expect("lock")
-            .get(&req.token_id)
+            .get(&grant_key(req))
             .is_some_and(|until| Instant::now() < *until)
         {
             return true;
@@ -207,6 +223,10 @@ impl Host for McpHost {
             "approval",
             ApprovalEvent {
                 id: id.clone(),
+                kind: match req.kind {
+                    ApprovalKind::Reveal => "reveal",
+                    ApprovalKind::ChangePassword => "change",
+                },
                 token_name: req.token_name.clone(),
                 entry_title: req.entry_title.clone(),
                 what: req.what.clone(),
@@ -216,14 +236,21 @@ impl Host for McpHost {
         let d = rx.recv_timeout(APPROVAL_TIMEOUT).unwrap_or(Decision::Deny);
         self.0.approvals.lock().expect("lock").remove(&id);
         self.0.emit("approval-closed", id);
-        if d == Decision::TenMinutes {
-            self.0.grants.lock().expect("lock").insert(
-                req.token_id.clone(),
-                Instant::now() + Duration::from_secs(600),
-            );
+        // Password changes are approved one at a time: never a time-based grant.
+        if d == Decision::TenMinutes && req.kind == ApprovalKind::Reveal {
+            self.0
+                .grants
+                .lock()
+                .expect("lock")
+                .insert(grant_key(req), Instant::now() + Duration::from_secs(600));
         }
         d != Decision::Deny
     }
+}
+
+/// Grants are per token and per kind: allowing reveals never allows password changes.
+fn grant_key(req: &ApprovalRequest) -> String {
+    format!("{}:{:?}", req.token_id, req.kind)
 }
 
 /// Start or stop the MCP server to match the vault's settings.
@@ -274,9 +301,16 @@ pub fn sync_mcp(shared: &Arc<Shared>) {
 /// Lock after the vault's idle minutes. Runs for the life of the app.
 pub fn start_auto_lock(shared: Arc<Shared>) {
     tauri::async_runtime::spawn(async move {
+        let mut last_backup_check = Instant::now();
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let Some(v) = shared.current() else { continue };
+            // Daily automatic backup, checked every 10 minutes while unlocked.
+            if last_backup_check.elapsed() >= Duration::from_secs(600) {
+                last_backup_check = Instant::now();
+                let (v2, me) = (v.clone(), shared.clone());
+                let _ = tauri::async_runtime::spawn_blocking(move || me.auto_backup(&v2)).await;
+            }
             let limit = Duration::from_secs(u64::from(v.read(|b| b.settings.auto_lock_min)) * 60);
             if shared.last_activity.lock().expect("lock").elapsed() >= limit {
                 shared.lock("idle");

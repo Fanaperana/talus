@@ -23,12 +23,22 @@ const PROTOCOL: &str = "2025-06-18";
 /// What the agent asks to see.
 #[derive(Clone, Debug)]
 pub struct ApprovalRequest {
+    pub kind: ApprovalKind,
     pub token_id: String,
     pub token_name: String,
     pub entry_id: String,
     pub entry_title: String,
-    /// "password" or "field: <name>".
+    /// Reveal: "password" or "field: <name>". Change: what the change does.
     pub what: String,
+}
+
+/// What the agent asks for. Grants ("allow for 10 minutes") are kept per token and per kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ApprovalKind {
+    /// See a password or a secret field.
+    Reveal,
+    /// Change which password an entry has (rotate, or a new site, login or recipe).
+    ChangePassword,
 }
 
 /// The app side: the open vault, the clipboard, and the user's approval.
@@ -342,6 +352,25 @@ fn patch(a: &Value) -> Result<EntryPatch, String> {
     })
 }
 
+/// What an update would do to the entry's password, if anything (in words for the approval dialog).
+fn changes_password(e: &Entry, p: &EntryPatch) -> Option<String> {
+    if e.legacy.is_some() {
+        return None; // An imported password stays current through edits.
+    }
+    let c = talus_core::rebuild::canonical;
+    let mut parts = Vec::new();
+    if p.site.as_deref().is_some_and(|s| c(s) != c(&e.site)) {
+        parts.push("site");
+    }
+    if p.login.as_deref().is_some_and(|s| c(s) != c(&e.login)) {
+        parts.push("login");
+    }
+    if p.recipe.as_ref().is_some_and(|r| *r != e.recipe) {
+        parts.push("recipe");
+    }
+    (!parts.is_empty()).then(|| format!("change its password (new {})", parts.join(", ")))
+}
+
 fn call(
     host: &dyn Host,
     vault: &Vault,
@@ -439,6 +468,7 @@ fn call(
                 None
             };
             let req = ApprovalRequest {
+                kind: ApprovalKind::Reveal,
                 token_id: token.id.clone(),
                 token_name: token.name.clone(),
                 entry_id: e.id.clone(),
@@ -467,6 +497,28 @@ fn call(
         "add_entry" | "update_entry" | "rotate_password" => {
             if !scope.write {
                 return deny("edit entries");
+            }
+            // Changing which password an entry has could lock the user out of the site: ask first.
+            if name != "add_entry" {
+                let e = visible(vault, scope, need(a, "id")?)?;
+                let what = if name == "rotate_password" {
+                    Some("give it a new password (rotate)".to_string())
+                } else {
+                    changes_password(&e, &patch(a)?)
+                };
+                if let Some(what) = what {
+                    let req = ApprovalRequest {
+                        kind: ApprovalKind::ChangePassword,
+                        token_id: token.id.clone(),
+                        token_name: token.name.clone(),
+                        entry_id: e.id.clone(),
+                        entry_title: e.title.clone(),
+                        what,
+                    };
+                    if !host.approve(&req) {
+                        return Err("the user did not approve this password change".into());
+                    }
+                }
             }
             let c = match name {
                 "add_entry" => Change::AddEntry(patch(a)?),

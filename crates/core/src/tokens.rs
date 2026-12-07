@@ -29,7 +29,9 @@ pub fn verify(v: &Vault, secret: &str) -> Result<Token> {
         .read(|b| {
             b.tokens
                 .iter()
-                .find(|t| crypto::ct_eq(t.hash.as_bytes(), h.as_bytes()) && !t.revoked)
+                .find(|t| {
+                    crypto::ct_eq(t.hash.as_bytes(), h.as_bytes()) && !t.revoked && !t.is_expired()
+                })
                 .cloned()
         })
         .ok_or_else(denied)?;
@@ -62,6 +64,7 @@ mod tests {
                     copy: true,
                     ..Default::default()
                 },
+                expires_days: None,
             },
         )
         .unwrap() else {

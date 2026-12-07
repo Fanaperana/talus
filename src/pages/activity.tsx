@@ -9,6 +9,8 @@ import { relative } from '@/lib/utils';
 const LABELS: Record<string, string> = {
   'vault.create': 'Created the vault', 'vault.unlock': 'Unlocked', 'vault.unlock_with_kit': 'Unlocked with the recovery kit', 'vault.change_phrase': 'Changed the phrase', 'vault.show_kit': 'Showed the recovery kit',
   'entry.add': 'Added an entry', 'entry.update': 'Edited an entry', 'entry.delete': 'Deleted an entry', 'entry.rotate': 'Made a new password', 'entry.copy': 'Copied a password', 'entry.reveal': 'Showed a password', 'field.copy': 'Copied a secret field',
+  'entry.restore': 'Restored an earlier password', 'entry.forget_history': 'Erased earlier passwords', 'entry.copy_previous': 'Copied an earlier password', 'entry.copy_new': 'Copied a new password to switch', 'entry.switch': 'Switched to the Talus password', 'entry.import': 'Imported logins',
+  'vault.backup': 'Backed up the vault', 'vault.rekey': 'Replaced all keys after a compromise',
   'settings.set': 'Changed settings', 'token.create': 'Created an agent token', 'token.revoke': 'Revoked an agent token',
   'mcp.search_entries': 'Searched entries', 'mcp.get_entry': 'Read an entry', 'mcp.list_tags': 'Listed tags', 'mcp.generate_passphrase': 'Generated a passphrase',
   'mcp.copy_password': 'Copied a password', 'mcp.reveal_password': 'Asked to see a password', 'mcp.reveal_field': 'Asked to see a secret field',

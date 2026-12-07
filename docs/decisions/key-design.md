@@ -39,6 +39,18 @@ seed (32 random bytes, inside the body)
 - Credential store wiped (new Windows profile): type the kit on the unlock screen.
 - A site changes its rules: edit the recipe; the password changes, so the user updates it on the site.
 
+## Added after the first security review (2026-12-06)
+
+- **Password history.** Each entry keeps its last 10 password inputs (or old imported password). Every change that
+  alters the password (rotate, an edit of site/login/recipe, a restore) records the previous one first. Only the user
+  restores. This removes the lock-out an agent (or a misclick) could cause.
+- **Agent password changes need approval** (`ApprovalKind::ChangePassword`), with no time-based grant.
+- **Backups** copy the encrypted file as is; restore never deletes the replaced vault.
+- **Rekey** (recover from a compromise): new phrase, device key, data key and seed under a new vault id. The new device
+  key is stored under the new id before the file is written, and the old key is deleted only after, so a crash at any
+  point leaves a file whose key exists. Current passwords become old (legacy) passwords so no login breaks.
+- **Token expiry**, 30 days by default.
+
 ## Unexplored
 
 Decoy vault (honey encryption), FIDO2 device key, per-entry approvals for the UI as well as agents.

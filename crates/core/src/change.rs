@@ -2,7 +2,8 @@
 
 use serde::Deserialize;
 
-use crate::model::{Actor, Entry, Field, Scope, Settings, Token, TokenInfo};
+use crate::crypto::Key;
+use crate::model::{Actor, Body, Entry, Field, PastPassword, Scope, Settings, Token, TokenInfo};
 use crate::rebuild::{self, Recipe};
 use crate::vault::Vault;
 use crate::{Error, Result};
@@ -43,6 +44,8 @@ pub enum Change {
     CreateToken {
         name: String,
         scope: Scope,
+        /// Days until it stops working; `None` never expires.
+        expires_days: Option<u32>,
     },
     RevokeToken {
         id: String,
@@ -51,6 +54,15 @@ pub enum Change {
     Import(Vec<crate::import::ImportRow>),
     /// The user changed the site to the rebuilt password: forget the imported one.
     SwitchToRebuilt {
+        id: String,
+    },
+    /// Make an earlier password (from the entry's history) current again. The current one moves to history.
+    RestorePassword {
+        id: String,
+        index: usize,
+    },
+    /// Erase an entry's earlier passwords.
+    ForgetHistory {
         id: String,
     },
 }
@@ -68,6 +80,8 @@ impl Change {
             Change::RevokeToken { .. } => "token.revoke",
             Change::Import(_) => "entry.import",
             Change::SwitchToRebuilt { .. } => "entry.switch",
+            Change::RestorePassword { .. } => "entry.restore",
+            Change::ForgetHistory { .. } => "entry.forget_history",
         }
     }
 
@@ -78,7 +92,9 @@ impl Change {
             | Change::RotatePassword { id }
             | Change::MarkUsed { id }
             | Change::RevokeToken { id }
-            | Change::SwitchToRebuilt { id } => Some(id),
+            | Change::SwitchToRebuilt { id }
+            | Change::RestorePassword { id, .. }
+            | Change::ForgetHistory { id } => Some(id),
             _ => None,
         }
     }
@@ -90,6 +106,8 @@ impl Change {
                 | Change::CreateToken { .. }
                 | Change::RevokeToken { .. }
                 | Change::Import(_)
+                | Change::RestorePassword { .. }
+                | Change::ForgetHistory { .. }
         )
     }
 }
@@ -202,6 +220,65 @@ fn apply_patch(e: &mut Entry, p: &EntryPatch) -> Result<bool> {
     Ok(before != (e.site.clone(), e.login.clone(), e.recipe.clone()))
 }
 
+/// How many earlier passwords an entry keeps.
+pub const HISTORY_MAX: usize = 10;
+
+/// Remember the entry's current password (its inputs, or the imported one) before it changes.
+fn remember(e: &mut Entry, reason: &str, by: &str, now: &str) {
+    e.history.insert(
+        0,
+        PastPassword {
+            site: e.site.clone(),
+            login: e.login.clone(),
+            counter: e.counter,
+            recipe: e.recipe.clone(),
+            legacy: e.legacy.take(),
+            was_imported: false,
+            until: now.to_string(),
+            reason: reason.into(),
+            by: by.into(),
+        },
+    );
+    for mut old in e.history.drain(HISTORY_MAX.min(e.history.len())..) {
+        old.wipe();
+    }
+}
+
+/// After a suspected compromise: every entry keeps its current password as an old one (so logins keep
+/// working until each site is switched), the seed is replaced, and every agent token is revoked.
+pub(crate) fn reseed(b: &mut Body) -> Result<()> {
+    let now = crate::now();
+    let seed = b.seed.clone();
+    let built = |site: &str, login: &str, counter: u32, recipe: &Recipe| -> Result<String> {
+        Ok(rebuild::password(
+            &seed,
+            &rebuild::Inputs {
+                site,
+                login,
+                counter,
+                recipe,
+            },
+        )?
+        .to_string())
+    };
+    for e in &mut b.entries {
+        if e.legacy.is_none() {
+            e.legacy = Some(built(&e.site, &e.login, e.counter, &e.recipe)?);
+        }
+        for h in &mut e.history {
+            if h.legacy.is_none() {
+                h.legacy = Some(built(&h.site, &h.login, h.counter, &h.recipe)?);
+            }
+        }
+        e.updated_at.clone_from(&now);
+    }
+    for t in &mut b.tokens {
+        t.revoked = true;
+    }
+    b.seed = Key::random();
+    Ok(())
+}
+
 fn forget_legacy(e: &mut Entry) {
     if let Some(l) = e.legacy.as_mut() {
         zeroize::Zeroize::zeroize(l);
@@ -225,6 +302,7 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
     }
     let name = change.audit_name();
     let target = change.target().map(str::to_string);
+    let by = actor.label();
     let res = v.write(|b| {
         let now = crate::now();
         match change {
@@ -247,6 +325,7 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     last_used: None,
                     legacy: None,
                     imported: false,
+                    history: Vec::new(),
                 };
                 apply_patch(&mut e, &p)?;
                 if let Some(s) = scope.filter(|s| !s.tags_any.is_empty()) {
@@ -260,6 +339,7 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
             }
             Change::UpdateEntry { id, patch } => {
                 let e = find(&mut b.entries, &id, scope)?;
+                let before = e.clone();
                 let pw_changed = apply_patch(e, &patch)?;
                 if scope.is_some_and(|s| !s.allows(e)) {
                     return Err(Error::Denied(
@@ -267,7 +347,15 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     ));
                 }
                 e.updated_at.clone_from(&now);
-                if pw_changed {
+                // An entry that still uses an imported password keeps it through edits.
+                if pw_changed && before.legacy.is_none() {
+                    // Remember the password as it was before the edit.
+                    let (site, login, recipe) = (e.site.clone(), e.login.clone(), e.recipe.clone());
+                    e.site.clone_from(&before.site);
+                    e.login.clone_from(&before.login);
+                    e.recipe = before.recipe.clone();
+                    remember(e, "edit", &by, &now);
+                    (e.site, e.login, e.recipe) = (site, login, recipe);
                     e.password_changed_at = now;
                 }
                 Ok(Outcome::Entry(Box::new(e.clone())))
@@ -279,14 +367,15 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
             }
             Change::RotatePassword { id } => {
                 let e = find(&mut b.entries, &id, scope)?;
-                e.counter = e
+                let next = e
                     .counter
                     .checked_add(1)
                     .ok_or_else(|| Error::Invalid("counter is at its limit".into()))?;
+                // The current password (rebuilt or imported) goes to history, so a rotation can be undone.
+                remember(e, "rotate", &by, &now);
+                e.counter = next;
                 e.updated_at.clone_from(&now);
                 e.password_changed_at = now;
-                // A new password replaces an imported one too.
-                forget_legacy(e);
                 Ok(Outcome::Entry(Box::new(e.clone())))
             }
             Change::SwitchToRebuilt { id } => {
@@ -299,6 +388,30 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                 forget_legacy(e);
                 e.updated_at.clone_from(&now);
                 e.password_changed_at = now;
+                Ok(Outcome::Entry(Box::new(e.clone())))
+            }
+            Change::RestorePassword { id, index } => {
+                let e = find(&mut b.entries, &id, scope)?;
+                if index >= e.history.len() {
+                    return Err(Error::NotFound("no such earlier password".into()));
+                }
+                let mut past = e.history.remove(index);
+                remember(e, "restore", &by, &now);
+                e.site = std::mem::take(&mut past.site);
+                e.login = std::mem::take(&mut past.login);
+                e.counter = past.counter;
+                e.recipe = past.recipe.clone();
+                e.legacy = past.legacy.take();
+                e.updated_at.clone_from(&now);
+                e.password_changed_at = now;
+                Ok(Outcome::Entry(Box::new(e.clone())))
+            }
+            Change::ForgetHistory { id } => {
+                let e = find(&mut b.entries, &id, scope)?;
+                for h in &mut e.history {
+                    h.wipe();
+                }
+                e.history.clear();
                 Ok(Outcome::Entry(Box::new(e.clone())))
             }
             Change::Import(rows) => {
@@ -340,6 +453,7 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                         last_used: None,
                         legacy: Some(r.password.to_string()),
                         imported: false,
+                        history: Vec::new(),
                     };
                     if apply_patch(&mut e, &p).is_err() {
                         forget_legacy(&mut e);
@@ -370,7 +484,12 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
             Change::CreateToken {
                 name,
                 scope: tscope,
+                expires_days,
             } => {
+                if expires_days.is_some_and(|d| !(1..=3650).contains(&d)) {
+                    return Err(Error::Invalid("a token lasts 1 to 3650 days".into()));
+                }
+                let expires_at = expires_days.map(crate::days_from_now);
                 let name = clean_line("the token name", &name)?;
                 if name.is_empty() {
                     return Err(Error::Invalid("the token needs a name".into()));
@@ -385,6 +504,7 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     created_at: now,
                     last_used: None,
                     revoked: false,
+                    expires_at,
                 };
                 let info = TokenInfo::from(&t);
                 b.tokens.push(t);
@@ -555,7 +675,8 @@ mod tests {
                 Some(&scope),
                 Change::CreateToken {
                     name: "x".into(),
-                    scope: Scope::default()
+                    scope: Scope::default(),
+                    expires_days: None,
                 }
             ),
             Err(Error::Denied(_))

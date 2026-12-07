@@ -26,6 +26,12 @@ export function day(iso: string | null | undefined) {
 export function relative(iso: string | null | undefined) {
   if (!iso) return '';
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < -60) {
+    const f = -s;
+    if (f < 3600) return `in ${Math.ceil(f / 60)} min`;
+    if (f < 86400) return `in ${Math.ceil(f / 3600)} h`;
+    return `in ${Math.ceil(f / 86400)} d`;
+  }
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;

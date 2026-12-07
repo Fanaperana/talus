@@ -104,7 +104,7 @@ export function EntryForm({ open, onOpenChange, entry, onSaved }: { open: boolea
             {preview && <span className="shrink-0 text-[11.5px] tabular-nums text-faint">{bitsText(preview.bits)}</span>}
           </div>
           {changesPassword && (
-            <div className="flex items-center gap-1.5 text-[12px] text-amber"><TriangleAlert className="size-3.5" /> This changes the password. Update it on the site after saving.</div>
+            <div className="flex items-center gap-1.5 text-[12px] text-amber"><TriangleAlert className="size-3.5" /> This changes the password. Update it on the site after saving (the current one stays under Earlier passwords).</div>
           )}
         </div>
 

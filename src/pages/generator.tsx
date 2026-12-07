@@ -90,6 +90,7 @@ export function Generator() {
           <div className="flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 shadow-xs">
             <span className="min-w-0 flex-1 truncate font-mono text-[14px]" data-testid="phrase">{phrase || <span className="text-faint">…</span>}</span>
             <Pill tone={st.tone}>{st.label}</Pill>
+            <Button size="sm" variant="ghost" disabled={!phrase} onClick={() => void copy()} aria-label="Copy phrase"><Copy /> Copy</Button>
           </div>
 
           <div className="flex items-center gap-4">

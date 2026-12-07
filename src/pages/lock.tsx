@@ -1,5 +1,5 @@
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { ArchiveRestore, ArrowLeft, Check, Dices, Eye, EyeOff, KeyRound, LockOpen, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArchiveRestore, ArrowLeft, Check, Copy, Dices, Eye, EyeOff, KeyRound, LockOpen, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Mark, WordRow } from '@/components/dice';
 import { Button, Field, Input, Pill, Select, Textarea } from '@/components/ui';
@@ -99,6 +99,16 @@ export function Create({ onDone }: { onDone(): void }) {
   const [err, setErr] = useState('');
   const confirmRef = useRef<HTMLInputElement>(null);
 
+  const [copied, setCopied] = useState(false);
+  const copyPhrase = async () => {
+    try {
+      await api.copySecretText(phrase);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 20_000);
+    } catch (e) {
+      setErr(message(e));
+    }
+  };
   const restoreFromBackup = async () => {
     const f = await openDialog({ title: 'Choose a Talus backup or vault file', filters: [{ name: 'Talus vault or backup', extensions: ['talus'] }] });
     if (typeof f !== 'string') return;
@@ -136,6 +146,8 @@ export function Create({ onDone }: { onDone(): void }) {
   }, [rolls, mode]);
 
   const phrase = rolled?.words.map((w) => w.word).join(' ') ?? '';
+  // A new roll is not on the clipboard yet.
+  useEffect(() => setCopied(false), [phrase]);
   const enough = (rolled?.words.length ?? 0) >= 6;
   const st = strength(rolled?.bits ?? 0);
   const lastGroup = kit.split('-').at(-1) ?? '';
@@ -226,7 +238,9 @@ export function Create({ onDone }: { onDone(): void }) {
           <Pill tone={st.tone}>{st.label}</Pill>
           <span className="text-[12px] tabular-nums text-muted-foreground">{bitsText(rolled?.bits ?? 0)} · {rolled?.words.length ?? 0} words</span>
           {!enough && rolled && <span className="text-[12px] text-amber">Use at least 6 words</span>}
+          <Button className="ml-auto" disabled={!phrase} onClick={() => void copyPhrase()}>{copied ? <><Check /> Copied</> : <><Copy /> Copy words</>}</Button>
         </div>
+        {copied && <p className="text-[11.5px] text-faint">On the clipboard for 20 s, kept out of clipboard history. Paste it somewhere safe and offline, not in a file on this computer.</p>}
         <ErrorText text={err} />
         <div className="flex justify-end">
           <Button variant="primary" size="md" disabled={!enough} onClick={() => setStep('confirm')}>I wrote it down</Button>

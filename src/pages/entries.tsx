@@ -144,7 +144,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         ))}
         {e.history.length > 0 && (
           <>
-            <SectionLabel right={<button className="text-[11.5px] text-faint hover:text-red" onClick={() => api.forgetHistory(e.id).then(() => { refresh(); toast('Earlier passwords erased'); }, (err: unknown) => toast(message(err), 'error'))}>Forget all</button>}>Earlier passwords</SectionLabel>
+            <SectionLabel right={<button type="button" className="text-[11.5px] text-faint hover:text-red" onClick={() => api.forgetHistory(e.id).then(() => { refresh(); toast('Earlier passwords erased'); }, (err: unknown) => toast(message(err), 'error'))}>Forget all</button>}>Earlier passwords</SectionLabel>
             <div className="overflow-hidden rounded-lg border border-border">
               {e.history.map((h, i) => (
                 <div key={i} className="flex h-8 items-center gap-2 border-b border-border px-2.5 text-[12.5px] last:border-b-0">
@@ -227,7 +227,7 @@ export function Entries({ tag, imported, addSignal, onImport }: { tag?: string; 
           searchRef={search}
           emptyIcon={KeyRound}
           emptyTitle={imported ? 'Nothing left to switch' : query || tag ? 'Nothing matches' : 'No entries yet'}
-          emptyText={imported ? 'Every imported login now uses its Talus password.' : query || tag ? 'Try fewer words or another tag.' : <>Press New entry. Give it a site and a login, and Talus builds the password. Or <button className="text-blue hover:underline" onClick={onImport}>import from Google Passwords</button>.</>}
+          emptyText={imported ? 'Every imported login now uses its Talus password.' : query || tag ? 'Try fewer words or another tag.' : <>Press New entry. Give it a site and a login, and Talus builds the password. Or <button type="button" className="text-blue hover:underline" onClick={onImport}>import from Google Passwords</button>.</>}
         />
       )}
       <EntryForm open={form.open} onOpenChange={(open) => setForm({ ...form, open })} entry={form.entry} onSaved={(e) => { refresh(); setPeek(e.id); }} />

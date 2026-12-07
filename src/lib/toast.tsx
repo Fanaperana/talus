@@ -35,7 +35,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div key={t.id} role="status" className="pointer-events-auto flex items-start gap-2 rounded-lg border border-border bg-popover p-2.5 text-[13px] shadow-lg animate-in fade-in slide-in-from-bottom-1">
             {t.kind === 'success' ? <CheckCircle2 className="mt-px size-4 shrink-0 text-green" /> : <CircleAlert className="mt-px size-4 shrink-0 text-red" />}
             <div className={cn('max-h-40 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words')}>{t.text}</div>
-            <button aria-label="Dismiss" onClick={() => dismiss(t.id)} className="rounded p-0.5 text-faint hover:bg-hover hover:text-foreground">
+            <button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)} className="rounded p-0.5 text-faint hover:bg-hover hover:text-foreground">
               <X className="size-3.5" />
             </button>
           </div>

@@ -214,7 +214,7 @@ export function Create({ onDone }: { onDone(): void }) {
         <p className="text-[13px] text-muted-foreground">Each word is one roll of five dice from the EFF list of 7,776 words. Six words give 77.5 bits; with the device key, a stolen vault file is out of reach.</p>
         <div className="flex items-center gap-1 rounded-md bg-muted p-0.5 text-[13px]" role="tablist">
           {(['app', 'dice'] as const).map((m) => (
-            <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded', mode === m ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+            <button type="button" key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded', mode === m ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
               {m === 'app' ? <><RefreshCw className="size-3.5" /> Roll for me</> : <><Dices className="size-3.5" /> I have real dice</>}
             </button>
           ))}

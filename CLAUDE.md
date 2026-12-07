@@ -19,4 +19,6 @@ Brief: `docs/BRIEF.md`. Key design: `docs/decisions/key-design.md`. Risk tier: c
 - Gate before commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm typecheck`.
 - UI tests from the user's side: `TALUS_DIR=tmp/dev-vault pnpm dev:app` (debug-only MCP bridge), then the Tauri MCP
   server. Delete test device keys afterwards: they are real entries in the OS credential store (target `*.io.sparsecore.talus`).
+- Every raw `<button>` has an explicit `type` (`"button"` unless it submits): an untyped button inside a form submits
+  it (a switch once saved the entry form).
 - Fixtures are fake people (Mara Quill, example.org). Screenshots show no private paths.

@@ -12,7 +12,7 @@ import { cn, modKey } from '@/lib/utils';
 
 export function NavItem({ icon, label, count, active, onClick, trailing, depth = 0 }: { icon: ReactNode; label: ReactNode; count?: number; active?: boolean; onClick(): void; trailing?: ReactNode; depth?: number }) {
   return (
-    <button
+    <button type="button"
       onClick={onClick}
       className={cn('group flex h-7 w-full items-center gap-2 rounded-md pr-1.5 text-left text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground', active && 'bg-hover font-medium text-foreground')}
       style={{ paddingLeft: 8 + depth * 14 }}
@@ -31,7 +31,7 @@ export function NavSection({ title, children, initiallyOpen = true }: { title: s
   const [open, setOpen] = useState(initiallyOpen);
   return (
     <div className="mt-4">
-      <button onClick={() => setOpen(!open)} className="group flex h-6 w-full items-center gap-1 px-2 text-[11.5px] font-medium text-faint hover:text-muted-foreground">
+      <button type="button" onClick={() => setOpen(!open)} className="group flex h-6 w-full items-center gap-1 px-2 text-[11.5px] font-medium text-faint hover:text-muted-foreground">
         {title}
         <ChevronRight className={cn('size-3 opacity-0 transition group-hover:opacity-100', open && 'rotate-90')} />
       </button>
@@ -70,7 +70,7 @@ export function WorkspaceHeader({ name, detail, icon: Icon, menu }: { name: stri
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   return (
-    <button
+    <button type="button"
       onClick={() => {
         setTheme(dark ? 'light' : 'dark');
         setDark(!dark);
@@ -90,7 +90,7 @@ export function Sidebar({ header, onSearch, nav, sections, footer }: { header: R
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-border bg-sidebar" aria-label="Sidebar">
       {header}
       <div className="px-2">
-        <button onClick={onSearch} className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground">
+        <button type="button" onClick={onSearch} className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground">
           <Search className="size-4" />
           <span className="flex-1 text-left">Search</span>
           <Kbd>{modKey}</Kbd>
@@ -101,7 +101,7 @@ export function Sidebar({ header, onSearch, nav, sections, footer }: { header: R
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">{sections}</div>
       <div className="flex items-center gap-px border-t border-border p-2">
         {footer ?? (
-          <button className="flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground">
+          <button type="button" className="flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground">
             <Plus className="size-4" /> New
           </button>
         )}
@@ -235,7 +235,7 @@ export function HoverPreview({ children, card, side = 'right' }: { children: Rea
 
 export function Stat({ icon: Icon, label, value, tone = 'text-muted-foreground', onClick }: { icon: LucideIcon; label: string; value: ReactNode; tone?: string; onClick?(): void }) {
   return (
-    <button onClick={onClick} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left hover:bg-hover">
+    <button type="button" onClick={onClick} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left hover:bg-hover">
       <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
         <Icon className={cn('size-3.5', tone)} /> {label}
       </span>

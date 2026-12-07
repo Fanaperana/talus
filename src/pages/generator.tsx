@@ -62,7 +62,7 @@ export function Generator() {
           <div className="flex items-center gap-2">
             <div className="flex w-80 items-center gap-1 rounded-md bg-muted p-0.5 text-[13px]" role="tablist">
               {(['app', 'dice'] as const).map((m) => (
-                <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded', mode === m ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+                <button type="button" key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn('flex h-7 flex-1 items-center justify-center gap-1.5 rounded', mode === m ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
                   {m === 'app' ? <><RefreshCw className="size-3.5" /> Roll for me</> : <><Dices className="size-3.5" /> Real dice</>}
                 </button>
               ))}

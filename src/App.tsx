@@ -117,8 +117,8 @@ function Main() {
           )}
         </>}
         footer={<>
-          <button onClick={newEntry} className="flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground"><Plus className="size-4" /> New entry</button>
-          <button onClick={() => void api.lock()} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground" title="Lock (Ctrl+L)"><Lock className="size-3.5" /> Lock</button>
+          <button type="button" onClick={newEntry} className="flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground"><Plus className="size-4" /> New entry</button>
+          <button type="button" onClick={() => void api.lock()} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground" title="Lock (Ctrl+L)"><Lock className="size-3.5" /> Lock</button>
         </>}
       />
       <main className="min-w-0 flex-1">

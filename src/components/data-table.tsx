@@ -152,7 +152,7 @@ export function DataTable<T extends { id: string }>({
         {cols.map((c) => (
           <div key={c.id} className={cn('flex h-full min-w-0 items-center px-2', c.align === 'end' && 'justify-end')} role="columnheader">
             {onSort && c.sortable !== false ? (
-              <button onClick={() => onSort(c.id)} className="-mx-1 flex min-w-0 items-center gap-1.5 truncate rounded px-1 py-0.5 hover:bg-hover hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0">
+              <button type="button" onClick={() => onSort(c.id)} className="-mx-1 flex min-w-0 items-center gap-1.5 truncate rounded px-1 py-0.5 hover:bg-hover hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0">
                 {c.icon}
                 <span className="truncate">{c.label}</span>
                 {sort === c.id && (dir === 'asc' ? <ArrowUpNarrowWide /> : <ArrowDownWideNarrow />)}
@@ -173,7 +173,7 @@ export function DataTable<T extends { id: string }>({
       ) : groups ? (
         groups.map((g) => (
           <div key={g.key}>
-            <button
+            <button type="button"
               onClick={() => setClosed((s) => (s.has(g.key) ? new Set([...s].filter((x) => x !== g.key)) : new Set([...s, g.key])))}
               className="mt-3 flex h-8 w-full items-center gap-2 px-1 text-[13px] font-medium hover:bg-hover"
             >

@@ -242,7 +242,7 @@ export function Dialog({ open, onOpenChange, title, description, children, width
         <D.Content
           aria-describedby={undefined}
           style={{ width }}
-          className="fixed left-1/2 top-[12%] z-50 max-h-[80vh] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-auto rounded-xl border border-border bg-popover p-4 shadow-xl animate-in fade-in zoom-in-95"
+          className="fixed left-1/2 top-[12%] z-50 max-h-[80vh] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-auto [scrollbar-gutter:stable] rounded-xl border border-border bg-popover p-4 shadow-xl animate-in fade-in zoom-in-95"
         >
           <div className="mb-3 flex items-start gap-2">
             <div className="min-w-0 flex-1">

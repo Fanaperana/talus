@@ -20,7 +20,7 @@ function Avatar({ title }: { title: string }) {
   return <span className={cn('flex size-5 shrink-0 items-center justify-center rounded font-heading text-[11px] font-bold uppercase', tones[Math.abs(h) % tones.length])}>{title.slice(0, 1) || '?'}</span>;
 }
 
-const REASON: Record<string, string> = { rotate: 'replaced by a new one', edit: 'changed by an edit', restore: 'replaced by a restore' };
+const REASON: Record<string, string> = { rotate: 'replaced by a new one', edit: 'changed by an edit', restore: 'replaced by a restore', replace: 'replaced by a typed one' };
 
 const columns: Column<EntrySummary>[] = [
   { id: 'title', label: 'Name', icon: <Type />, width: 'minmax(220px,1fr)', render: (r) => <><Avatar title={r.title} /><span className="truncate" title={r.title}>{r.title}</span>{r.title !== r.site && <span className="min-w-0 flex-1 truncate text-[12px] text-faint" title={r.site}>{r.site}</span>}</> },
@@ -138,7 +138,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         {e.imported && (
           <div className="flex items-center gap-2.5 rounded-lg bg-amber-soft px-3 py-2 text-[12.5px] text-amber">
             <ArrowRightLeft className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1">This entry still uses its old password (imported, or from before a key recovery). Talus keeps it until you switch the site.</span>
+            <span className="min-w-0 flex-1">This entry uses a stored password (yours, imported, or from before a key recovery), kept encrypted. Switch the site to a Talus password whenever you like.</span>
             <Button size="sm" onClick={() => setSwitching(true)}>Switch…</Button>
           </div>
         )}
@@ -154,12 +154,12 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
             <Button variant="primary" onClick={() => void copyPw()}><Copy /> Copy</Button>
           </div>
           <div className="mt-2 flex items-center gap-2 text-[11.5px] text-faint">
-            {e.imported ? <span>Old password · after the switch: {recipeText(e.recipe)}</span> : <><span>{recipeText(e.recipe)}</span><span>·</span><span className="tabular-nums">{bitsText(bits)}</span></>}
+            {e.imported ? <span>Stored password · a switch would give: {recipeText(e.recipe)}</span> : <><span>{recipeText(e.recipe)}</span><span>·</span><span className="tabular-nums">{bitsText(bits)}</span></>}
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          {e.imported ? <Stat icon={ArrowRightLeft} label="Old password" value="To switch" tone="text-amber" onClick={() => setSwitching(true)} /> : <Stat icon={ShieldCheck} label={st.label} value={<span className="tabular-nums">{Math.round(bits)} bits</span>} tone={toneText[st.tone]} />}
+          {e.imported ? <Stat icon={ArrowRightLeft} label="Stored password" value="To switch" tone="text-amber" onClick={() => setSwitching(true)} /> : <Stat icon={ShieldCheck} label={st.label} value={<span className="tabular-nums">{Math.round(bits)} bits</span>} tone={toneText[st.tone]} />}
           <Stat icon={RotateCw} label="Version" value={e.counter + 1} />
           <Stat icon={CalendarClock} label="Changed" value={relative(e.password_changed_at)} />
         </div>
@@ -171,7 +171,7 @@ function Detail({ id, onEdit, onGone }: { id: string; onEdit(e: Entry): void; on
         <Prop icon={Link} label="URL">{e.url ? (/^https?:\/\//i.test(e.url) ? <button type="button" onClick={() => void openUrl(e.url)} className="truncate text-blue hover:underline" title={`Open ${e.url}`}>{e.url}</button> : <span className="truncate" title={e.url}>{e.url}</span>) : <span className="text-faint">Empty</span>}</Prop>
         <Prop icon={Hash} label="Tags">{e.tags.length ? e.tags.map((t) => <TagPill key={t} tag={t} />) : <span className="text-faint">Empty</span>}</Prop>
         <Prop icon={CalendarClock} label="Created">{day(e.created_at)}</Prop>
-        {e.fields.length > 0 && <SectionLabel>Custom fields</SectionLabel>}
+        {e.fields.length > 0 && <SectionLabel>More details</SectionLabel>}
         {e.fields.map((f) => (
           <Prop key={f.name} icon={f.secret ? KeyRound : ListPlus} label={f.name}>
             <span className={cn('min-w-0 truncate', f.secret && !revealedFields.has(f.name) && 'tracking-widest text-faint')}>{f.secret && !revealedFields.has(f.name) ? '••••••••' : f.value}</span>

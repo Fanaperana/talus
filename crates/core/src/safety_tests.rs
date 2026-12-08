@@ -392,3 +392,119 @@ fn notes_and_field_values_refuse_control_characters_but_keep_line_breaks() {
     .unwrap();
     assert!(entries::get(&v, &e.id).unwrap().notes.contains('\n'));
 }
+
+#[test]
+fn an_own_password_is_kept_until_switched_and_replacing_it_is_undoable() {
+    use crate::change::OwnPassword;
+    let (_d, v, _s) = test_vault();
+    // Add with a password the user already has.
+    let p = EntryPatch {
+        site: Some("mail.example".into()),
+        login: Some("mara".into()),
+        password: Some(OwnPassword("My-Old-Pass 1".into())),
+        ..Default::default()
+    };
+    let Outcome::Entry(e) = apply(&v, &Actor::User, None, Change::AddEntry(p)).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        entries::password(&v, &e.id).unwrap().as_str(),
+        "My-Old-Pass 1"
+    );
+    assert!(
+        entries::list(&v, "", None, None)[0].imported,
+        "listed as To switch"
+    );
+    // Debug never shows it.
+    let dbg = format!(
+        "{:?}",
+        EntryPatch {
+            password: Some(OwnPassword("Secret!".into())),
+            ..Default::default()
+        }
+    );
+    assert!(!dbg.contains("Secret!"));
+    // Replace it with another own password: the first goes to history.
+    let p = EntryPatch {
+        password: Some(OwnPassword("Newer-Pass 2".into())),
+        ..Default::default()
+    };
+    apply(
+        &v,
+        &Actor::User,
+        None,
+        Change::UpdateEntry {
+            id: e.id.clone(),
+            patch: p,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        entries::password(&v, &e.id).unwrap().as_str(),
+        "Newer-Pass 2"
+    );
+    assert_eq!(
+        entries::previous(&v, &e.id, 0).unwrap().as_str(),
+        "My-Old-Pass 1"
+    );
+    assert_eq!(
+        entries::get(&v, &e.id).unwrap().history[0].reason,
+        "replace"
+    );
+    // Same password again: nothing new in history. Empty: ignored.
+    for same in ["Newer-Pass 2", ""] {
+        let p = EntryPatch {
+            password: Some(OwnPassword(same.into())),
+            ..Default::default()
+        };
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::UpdateEntry {
+                id: e.id.clone(),
+                patch: p,
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(entries::get(&v, &e.id).unwrap().history.len(), 1);
+    // A rebuilt entry given an own password: the rebuilt one is remembered.
+    let r = add(&v, "github.com");
+    let rebuilt = entries::password(&v, &r.id).unwrap();
+    let p = EntryPatch {
+        password: Some(OwnPassword("Typed!".into())),
+        ..Default::default()
+    };
+    apply(
+        &v,
+        &Actor::User,
+        None,
+        Change::UpdateEntry {
+            id: r.id.clone(),
+            patch: p,
+        },
+    )
+    .unwrap();
+    assert_eq!(entries::password(&v, &r.id).unwrap().as_str(), "Typed!");
+    assert_eq!(entries::previous(&v, &r.id, 0).unwrap(), rebuilt);
+    // Control characters are refused; nothing in the audit log.
+    let p = EntryPatch {
+        password: Some(OwnPassword("a\u{7}b".into())),
+        ..Default::default()
+    };
+    assert!(
+        apply(
+            &v,
+            &Actor::User,
+            None,
+            Change::UpdateEntry {
+                id: r.id.clone(),
+                patch: p
+            }
+        )
+        .is_err()
+    );
+    let log = v.read(|b| serde_json::to_string(&b.audit).unwrap());
+    assert!(!log.contains("Typed!") && !log.contains("Old-Pass"));
+}

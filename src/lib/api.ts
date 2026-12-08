@@ -31,6 +31,8 @@ export interface EntrySummary {
 export interface EntryPatch {
   title?: string; site?: string; login?: string; email?: string; url?: string; notes?: string;
   tags?: string[]; fields?: Field[]; recipe?: Recipe;
+  /** A password the user already has ("I have one"). Never sent by agents. */
+  password?: string;
 }
 
 export interface Settings { auto_lock_min: number; clipboard_clear_s: number; default_recipe: Recipe; mcp_enabled: boolean; mcp_port: number; backup_dir: string | null }

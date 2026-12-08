@@ -314,7 +314,7 @@ fn details(e: &Entry) -> Value {
         })
         .collect();
     json!({ "id": e.id, "title": e.title, "site": e.site, "login": e.login, "email": e.email, "url": e.url, "notes": e.notes, "tags": e.tags, "fields": fields,
-        "password": { "kind": e.recipe, "bits": (e.recipe.bits() * 10.0).round() / 10.0, "changed": e.password_changed_at, "imported_from_another_manager": e.legacy.is_some() }, "updated": e.updated_at, "last_used": e.last_used })
+        "password": { "kind": e.recipe, "bits": (e.recipe.bits() * 10.0).round() / 10.0, "changed": e.password_changed_at, "stored_not_rebuilt": e.legacy.is_some() }, "updated": e.updated_at, "last_used": e.last_used })
 }
 
 /// An entry the token may see, or "not found" (out-of-scope entries do not exist for it).
@@ -349,6 +349,8 @@ fn patch(a: &Value) -> Result<EntryPatch, String> {
             .map(|t| serde_json::from_value::<Recipe>(t.clone()))
             .transpose()
             .map_err(|e| format!("recipe: {e}"))?,
+        // Agents never set a password: only the user types one, in the app.
+        password: None,
     })
 }
 

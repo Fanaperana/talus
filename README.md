@@ -16,8 +16,8 @@ key that lives on your device. AI agents can use it over MCP without ever seeing
 ![MCP](https://img.shields.io/badge/MCP-ready-7C3AED)
 ![Platform](https://img.shields.io/badge/tested%20on-Windows%2011-0078D4?logo=windows&logoColor=white)
 ![Passwords](https://img.shields.io/badge/passwords-rebuilt%2C%20not%20stored-success)
-![Tests](https://img.shields.io/badge/tests-58%20passing-success)
-![User tested](https://img.shields.io/badge/user%20tested-97%20checks-success)
+![Tests](https://img.shields.io/badge/tests-59%20passing-success)
+![User tested](https://img.shields.io/badge/user%20tested-114%20checks-success)
 ![Import](https://img.shields.io/badge/import-Google%20Passwords-4285F4?logo=google&logoColor=white)
 
 <img src="docs/screenshots/entries-light.png" alt="Talus: entries list with the Nordbank entry open in the side preview" width="900" />
@@ -41,6 +41,7 @@ Talus is built against all three:
 | Weak master password | The phrase is rolled with dice from the EFF list of 7,776 words: 6 words = 77.5 bits. You can roll **real dice** and type the faces. |
 | Stored passwords leaking | Talus makes passwords, it does not keep them. Each entry holds a *recipe* (site, login, counter, rules); the password is computed from a 256-bit seed when you copy it. (Imported passwords are the one exception, until you switch them.) |
 | Clipboard | Copied secrets are excluded from Windows clipboard history and cloud sync, and cleared after 20 s if still on the clipboard. |
+| Passwords you already have | Type one in (**I have one**) or import Google Passwords. It is kept encrypted until you switch the site to a rebuilt one. |
 | Moving in | Import your **Google Passwords / Chrome** export. Old passwords keep working, and a *To switch* list walks you through replacing each with a rebuilt one, after which the old one is erased. |
 | AI agents | Scoped MCP tokens that expire (30 days by default). Agents can read details and *copy* a password to your clipboard without seeing it. Seeing a password, or changing one, needs your click in the app. |
 | Mistakes and lock-outs | Every entry keeps its last 10 passwords: any rotation or edit (yours or an agent's) can be undone in one click. |
@@ -152,7 +153,7 @@ docs/            brief, key design decision, user manual, screenshots
 ## Tests
 
 ```bash
-cargo test --workspace                                   # 58 tests: core 50, MCP 8
+cargo test --workspace                                   # 59 tests: core 51, MCP 8
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
@@ -166,10 +167,10 @@ remembered, imported passwords surviving a rotation, the 10-entry cap), agent pa
 backups (keep 10, restore keeps the replaced vault, once-a-day auto), recovery (old phrase, old kit and old tokens stop
 working, logins keep working) and token expiry. CI runs them on Windows.
 
-**Tested as a user, too.** [docs/TEST-PLAN.md](docs/TEST-PLAN.md) lists 97 checks over every screen, button, switch,
+**Tested as a user, too.** [docs/TEST-PLAN.md](docs/TEST-PLAN.md) lists 114 checks over every screen, button, switch,
 field and edge case. They were run in the real window through the Tauri MCP server
 ([hypothesi/mcp-server-tauri](https://github.com/hypothesi/mcp-server-tauri)) with `pnpm dev:app`; results per check
-are in [docs/test-runs/](docs/test-runs/): 67 pass, 26 fixed during the pass, 0 fail, 4 not drivable (native file
+are in [docs/test-runs/](docs/test-runs/): 82 pass, 28 fixed during the pass, 0 fail, 4 not drivable (native file
 dialogs, opening a real browser, and approving an agent's own request, which the automation must not do).
 
 ## Security model

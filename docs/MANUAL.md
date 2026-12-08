@@ -83,19 +83,34 @@ change the password on the site straight away. The old one stays under **Earlier
 
 ## 4. Add or edit an entry
 
-![Edit dialog with site, login, recipe, live password preview and custom fields](screenshots/entry-form.png)
+**New entry** opens one form in four parts.
 
-- **Site** and **Login** build the password, with the **recipe**. Change any of them and the password changes; the
-  dialog warns you when it will.
-- **Title**, **Email**, **URL**, **Tags**, **Notes** and **Custom fields** are details only: change them freely.
-- If you paste a URL first, Talus fills the site from it.
-- **Password recipe**:
-  - **Diceware words** (default): 3 to 12 words, a separator, capitals, two digits and a symbol. Good for most sites.
-  - **Characters**: 8 to 128 characters from lower case, upper case, digits and symbols, with at least one of each kind
-    you pick. Use it for sites with strict rules.
-- The grey line under the recipe is the live password, with its strength.
-- **Custom fields** hold anything else: recovery codes, PINs, account numbers. Turn on **Secret** to hide a field from
-  lists and from agents.
+1. **Name and Site.** The site (for example `github.com`) says where the login is used. If you leave it empty and type
+   a URL below, Talus fills it from the URL.
+2. **Details.** A free list of *name: value* rows. The name box suggests Username, Email, URL, PIN, Recovery code,
+   Security question and more, but you can type any name ("Library card", "Customer number"). Values are kept exactly
+   as typed. Names like PIN or Recovery code turn **Secret** on, so the value is hidden in lists and from agents; you
+   can switch it per row. **Add detail** adds a row; the **×** removes one.
+   The first Username row is the login, the first Email and URL rows are the entry's email and URL; any further rows
+   are extra details.
+3. **Password.** Choose where it comes from:
+   - **Talus makes it** (recommended). Talus builds a strong password from the **site**, the **username** and the
+     **recipe** (diceware words or characters), and rebuilds it every time you copy it. It is never stored. The grey
+     line shows it as you type. Change the recipe if a site has rules (length, symbols).
+   - **I have one.** Type the password you already use. Talus keeps it encrypted, exactly like an imported one, and
+     the entry appears under **To switch**. Keep it as long as you like, or move the site to a Talus password later
+     with **Switch…** (section 11). On an entry that already has your own password, the field stays empty: type only
+     to replace it; the old one goes to **Earlier passwords**.
+4. **Tags and Notes.**
+
+### How a Talus password is made, replaced and rebuilt
+
+- **Made:** site + username + recipe + version, mixed with your vault's secret seed. The same inputs always give the
+  same password, so nothing needs to be stored.
+- **Replaced:** **New password…** raises the version, which gives an unrelated new password. Changing the site, the
+  username or the recipe also changes it; the form warns you before you save.
+- **Rebuilt:** every **Copy** computes it again. Every earlier password is kept under **Earlier passwords** (the last
+  10), so **Restore…** brings one back exactly.
 
 ## 5. Generator
 

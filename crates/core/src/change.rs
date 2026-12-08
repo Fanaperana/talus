@@ -20,6 +20,50 @@ pub struct EntryPatch {
     pub tags: Option<Vec<String>>,
     pub fields: Option<Vec<Field>>,
     pub recipe: Option<Recipe>,
+    /// A password the user already has ("I have one"). Kept encrypted as the entry's own password until the user
+    /// switches the site to a rebuilt one. Agents cannot send it (the MCP server never fills it in).
+    #[serde(default)]
+    pub password: Option<OwnPassword>,
+}
+
+/// A typed password. `Debug` never prints it, and it is wiped when dropped.
+#[derive(Clone, Default, Deserialize)]
+#[serde(transparent)]
+pub struct OwnPassword(pub String);
+
+impl std::fmt::Debug for OwnPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OwnPassword(..)")
+    }
+}
+
+impl Drop for OwnPassword {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
+}
+
+/// An own password must be 1..=500 characters with no control characters. `None` or empty means "not given".
+fn own_password(p: &EntryPatch) -> Result<Option<String>> {
+    let Some(pw) = p
+        .password
+        .as_ref()
+        .map(|x| x.0.as_str())
+        .filter(|x| !x.is_empty())
+    else {
+        return Ok(None);
+    };
+    if pw.chars().count() > MAX_TEXT {
+        return Err(Error::Invalid(format!(
+            "the password is longer than {MAX_TEXT} characters"
+        )));
+    }
+    if pw.chars().any(char::is_control) {
+        return Err(Error::Invalid(
+            "the password has a control character".into(),
+        ));
+    }
+    Ok(Some(pw.to_string()))
 }
 
 #[derive(Clone, Debug)]
@@ -342,6 +386,7 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     history: Vec::new(),
                 };
                 apply_patch(&mut e, &p)?;
+                e.legacy = own_password(&p)?;
                 if let Some(s) = scope.filter(|s| !s.tags_any.is_empty()) {
                     // An agent limited to some tags can only add entries it can still see.
                     if !s.allows(&e) {
@@ -360,7 +405,6 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                         "that change would move the entry out of your access".into(),
                     ));
                 }
-                e.updated_at.clone_from(&now);
                 // An entry that still uses an imported password keeps it through edits.
                 if pw_changed && before.legacy.is_none() {
                     // Remember the password as it was before the edit.
@@ -370,7 +414,23 @@ pub fn apply(v: &Vault, actor: &Actor, scope: Option<&Scope>, change: Change) ->
                     e.recipe = before.recipe.clone();
                     remember(e, "edit", &by, &now);
                     (e.site, e.login, e.recipe) = (site, login, recipe);
+                    e.password_changed_at.clone_from(&now);
+                }
+                // "I have one": the typed password becomes current; the previous one goes to history
+                // (unless this same edit already recorded it).
+                if let Some(pw) = own_password(&patch)?
+                    && e.legacy.as_deref() != Some(pw.as_str())
+                {
+                    if !(pw_changed && before.legacy.is_none()) {
+                        remember(e, "replace", &by, &now);
+                    }
+                    e.legacy = Some(pw);
                     e.password_changed_at = now;
+                }
+                // Only a real change moves the entry up the list (an agent edit that only carried an ignored field
+                // must not).
+                if *e != before {
+                    e.updated_at = crate::now();
                 }
                 Ok(Outcome::Entry(Box::new(e.clone())))
             }

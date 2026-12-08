@@ -168,3 +168,25 @@ Test vault: `TALUS_DIR=tmp/uitest`. Test data: fake people only (Mara Quill, exa
 | N4 | Same site + login twice | Allowed for manual entries (same password), shown as two rows |
 | N5 | Notes with 3 lines | Shown with line breaks |
 | N6 | Control character in a field (via paste) | Clear error, nothing saved |
+
+## P. Entry form v2: details list and password source
+
+| ID | Action | Expected |
+| --- | --- | --- |
+| P1 | New entry | Name, Site; Details rows Username, Email, URL; Password with "Talus makes it" / "I have one"; Tags, Notes |
+| P2 | Detail key combobox: open the list, pick PIN | Key set; value masked (secret on); Secret switch shown |
+| P3 | Type a key not in the list ("Library card") | Accepted as typed |
+| P4 | Add detail, Remove detail (incl. Username) | Rows added/removed; nothing saved; dialog stays open |
+| P5 | URL row value, leave it, Site empty | Site filled from the URL |
+| P6 | Talus makes it: preview uses the Username row | Preview changes when Username changes; "builds pw" note on the Username row |
+| P7 | I have one: Add disabled until a password is typed; eye shows/hides; strength pill | As described; nothing saved by the toggles |
+| P8 | Save with I have one | Entry is To switch; Copy gives exactly the typed password |
+| P9 | Edit that entry | Opens on "I have one", empty field with "stored; type to replace"; saving without typing keeps the password |
+| P10 | Edit, type a new password, save | Copy gives the new one; Earlier passwords has the old one (Restore works) |
+| P11 | Edit a rebuilt entry, I have one, type, save | Warning shown before saving; Copy gives typed; the Talus one in Earlier passwords |
+| P12 | Edit an own-password entry, switch to "Talus makes it" | Notice pointing to Switch…; saving does not change the password |
+| P13 | A detail with a value but no name | Red hint; Save disabled |
+| P14 | Edit an entry with login, email, URL and custom fields | Rows Username, Email, URL, then the custom fields; saving unchanged keeps everything |
+| P15 | Two "Email" rows | First is the email, second saved as a custom field "Email" |
+| P16 | An agent update_entry / add_entry with a "password" argument | Ignored: agents cannot set a password |
+| P17 | Every switch, tab and button in the form | Only does its own job; never saves or closes the dialog |
